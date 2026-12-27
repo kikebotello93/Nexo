@@ -1,0 +1,29 @@
+/build/
+/.signing/
+/bridge-windows/*/bin/
+/bridge-windows/*/obj/
+
+# Compilación y salidas binarias
+build/
+dist/
+bin/
+obj/
+.gradle/
+.vs/
+.idea/
+*.apk
+*.aab
+*.exe
+*.dll
+
+# Firmas, certificados mTLS y secretos locales
+.signing/
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+local.properties
+.env
+.env.*

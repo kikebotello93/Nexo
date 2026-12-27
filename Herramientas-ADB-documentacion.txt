@@ -1,0 +1,82 @@
+HERRAMIENTAS ADB — DOCUMENTACIÓN FUNCIONAL Y DE DISEÑO
+Proyecto: ADBkike
+Versión documentada: 1.8
+Identificador Android: local.adb.manager
+Plataformas: Android móvil y Android TV, desde Android 10 (API 29).
+
+1. PROPÓSITO
+Herramientas ADB permite administrar un dispositivo Android desde otro Android, o administrar el equipo en el que se ejecuta la propia app. Desde el teléfono se puede conectar a un Android TV autorizado para gestionar aplicaciones, intercambiar archivos, capturar la pantalla, usar controles remotos y consultar el estado del equipo.
+
+2. CONEXIÓN Y PANTALLA PRINCIPAL
+La pantalla inicial concentra la dirección IPv4, el puerto y el botón Conectar por ADB. El puerto inicial es 5555. Para un destino remoto se usa su IP en la red local. Para el mismo equipo se usa 127.0.0.1, siempre que ADB por TCP esté disponible en ese dispositivo.
+La primera autorización puede abrir un diálogo en el destino. La clave de Herramientas ADB se guarda localmente. La app recuerda la última IP y puerto usados y muestra el modelo y la versión de Android cuando se comprueba la conexión.
+La autenticación disponible hoy es ADB por TCP clásico. El emparejamiento moderno mediante código y TLS queda fuera de esta versión.
+
+3. NAVEGACIÓN Y DISEÑO
+- Pantalla de conexión con fondo oscuro, superficies azul petróleo y acentos menta.
+- Menú lateral y botones de acceso directo a Aplicaciones, Archivos, Capturas, Control remoto, Almacenamiento, Dispositivo y Terminal.
+- Botones y listas con estados de foco para el mando de Android TV. En móvil se navega tocando.
+- Pantallas de listas inspiradas en la jerarquía de las referencias compartidas. Se priorizan el nombre del elemento, sus metadatos y las acciones disponibles.
+- Explorador con dos paneles simultáneos, rutas visibles, navegación hacia arriba, búsqueda y acciones por archivo.
+- Los diálogos informan del destino o de la operación y piden confirmación para acciones destructivas como eliminar o desinstalar.
+
+4. APLICACIONES E INSTALACIÓN
+4.1. Apps del equipo que inicia la conexión
+La lista muestra icono real, nombre visible, identificador de paquete, versión y tamaño aproximado de sus APK. Se selecciona una app para enviarla al destino ADB. La transferencia incluye el APK base y los APK divididos instalados. Las cuentas y datos de la app permanecen en el equipo de origen. El destino puede rechazar una app por su firma, versión mínima, arquitectura o dependencias.
+
+4.2. Instalar APK por archivo o URL
+- Elegir un APK usando el selector de archivos del equipo local y transferirlo al destino.
+- Instalar un APK que ya esté en Download del destino, introduciendo su nombre.
+- Descargar desde una URL HTTPS directa e instalar el archivo en el destino. La descarga usa un archivo temporal, está limitada a 512 MB y se comprueba que Android lo reconozca como APK. Los enlaces que redirigen deben sustituirse por la URL HTTPS final.
+- La instalación se solicita para el perfil activo de Android.
+
+4.3. Apps del dispositivo conectado
+El listado se puede filtrar por Usuario, Sistema o Todas. Cada fila muestra el identificador del paquete, su estado y el código interno de versión cuando Android lo proporciona. Los iconos reales se usan cuando se consulta el equipo local. Los paquetes remotos usan un icono genérico.
+En Detalles y tamaño se consulta, según lo que exponga el destino, el nombre y código de versión, ABI, SDK objetivo y fechas de instalación o actualización. El tamaño corresponde a los archivos APK, incluidos los splits accesibles. Los datos y caché de la app se contabilizan aparte por Android.
+Acciones disponibles: habilitar, inhabilitar, desinstalar para el perfil y borrar solo la caché. El borrado individual requiere que el destino admita pm clear --cache-only. Las operaciones de desinstalación e inhabilitación de apps requieren confirmación.
+
+5. EXPLORADOR DE ARCHIVOS
+Panel izquierdo: almacenamiento compartido del equipo que ejecuta la app. Con Acceso a todos los archivos, abre desde la raíz del almacenamiento compartido. También hay acceso mediante selector de carpetas en dispositivos donde corresponda. Android conserva sus restricciones sobre carpetas privadas de otras apps.
+Panel derecho: almacenamiento compartido del destino ADB, con punto de partida en /sdcard. Las carpetas se abren tocando su fila. Ambos paneles pueden mostrar iconos de carpeta o archivo, fecha y tamaño cuando están disponibles. La búsqueda filtra las carpetas abiertas.
+Acciones por archivo:
+- Enviar al destino o recibir en el equipo local.
+- Copiar al portapapeles interno y pegar en el otro panel.
+- Abrir en una app compatible del equipo local. Para abrir un archivo remoto se trae una copia temporal.
+- Editar texto UTF-8 de hasta 256 KB.
+- Renombrar o eliminar el archivo seleccionado, con confirmación al eliminar.
+La transferencia actual es de archivos individuales. La subida evita sobrescribir un archivo existente. En la descarga, el comportamiento ante nombres repetidos depende del proveedor de documentos cuando se usa un selector; con acceso directo se rechaza el nombre repetido.
+
+6. CAPTURAS Y GRABACIÓN
+- Captura de pantalla PNG después de 4 segundos.
+- Grabaciones MP4 de 15, 30 o 60 segundos, sin audio y con un retraso de 4 segundos para dar tiempo a cambiar de pantalla.
+- Se guardan en Descargas/Herramientas ADB del equipo que ejecuta la app, aunque la captura se haya tomado en el destino.
+- Android o el reproductor pueden ocultar contenido protegido en la captura o grabación.
+
+7. CONTROL REMOTO
+Panel táctil para clic y arrastre, flechas, OK, Atrás, Inicio, Enter y Borrar. El campo de texto permite enviar caracteres ASCII o pegar texto del portapapeles del celular hacia el destino.
+El cursor gráfico es opcional. Para verlo, Herramientas ADB debe estar instalada también en el destino y tener permiso de mostrar sobre otras apps. El puntero se oculta tras aproximadamente dos segundos sin movimiento. El control Bluetooth HID queda pendiente y es independiente del control ADB actual.
+
+8. ALMACENAMIENTO, ESTADÍSTICAS Y PROCESOS
+- Ver almacenamiento consulta el espacio usado y disponible del destino.
+- Limpiar almacenamiento pide a Android que intente dejar 2 GB libres purgando cachés. El espacio recuperado depende del estado del dispositivo.
+- Estadísticas del dispositivo muestra modelo, versión de Android, RAM total, memoria disponible, RAM en uso estimado, porcentaje y uso de intercambio.
+- Procesos y apps activas lista procesos de apps de usuario del perfil activo y su memoria residente (RSS). Un proceso listado puede estar en primer plano o en segundo plano. Forzar cierre actúa sobre la app seleccionada y puede interrumpir lo que está haciendo.
+- Optimizar segundo plano usa la gestión de procesos de Android para solicitar el cierre de procesos prescindibles. Muestra la memoria antes y después. Android puede volver a iniciar procesos cuando los necesite.
+
+9. TERMINAL ADB
+La terminal envía comandos al shell del dispositivo conectado, uno por uno, y muestra la salida. Cada ejecución abre una sesión nueva, así que cambios como cd o variables de entorno se pierden al enviar el siguiente comando. Los comandos se ejecutan con los permisos que Android da al usuario shell. La terminal actúa sobre la IP y el puerto seleccionados.
+
+10. PERMISOS Y PRIVACIDAD
+- Red: necesaria para ADB y para descargar un APK de una URL indicada.
+- Visibilidad de paquetes: permite listar las apps instaladas en el equipo local.
+- Acceso a todos los archivos: opcional, para navegar por el almacenamiento compartido local sin elegir cada carpeta.
+- Mostrar sobre otras apps: opcional y necesario en el destino cuando se usa el cursor gráfico.
+- La conexión se autoriza con la clave ADB. Las transferencias entre los dos equipos son directas. La descarga por URL contacta al servidor elegido.
+
+11. COMPILACIÓN Y ESTADO DE PRUEBAS
+Código y recursos: E:PROYECTOSADBkikeappsrcmain
+Script de compilación: E:PROYECTOSADBkikeuild.ps1
+APK firmada: E:PROYECTOSADBkikeuildHerramientas-ADB.apk
+
+Se verificó que la versión 1.8 compila, se instala y abre en el celular conectado por USB. En pruebas anteriores se comprobó el enlace ADB, el listado y el guardado de una captura en el emulador. El usuario confirmó que el envío de apps le funcionó.
+Queda pendiente validar en el Homatics los flujos nuevos de la versión 1.8, en particular la instalación por URL, el nuevo explorador, las estadísticas, el cierre de procesos y la terminal. El cursor gráfico y los permisos del destino también requieren prueba en ese equipo.

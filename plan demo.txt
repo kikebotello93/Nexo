@@ -1,0 +1,307 @@
+HERRAMIENTAS ADB 2.0  |  PLAN DE DESARROLLO E INTEGRACIÓN
+==========================================================
+Proyecto ADBkike  ·  Android móvil, Android TV y Windows 11
+Base inspeccionada: Herramientas ADB 1.8
+Estado: plan de trabajo. Las funciones nuevas están por implementar y probar.
+
+01. OBJETIVO Y ALCANCE ACORDADO
+-------------------------------
+Primer resultado útil: desde el sofá, abrir Herramientas ADB, elegir el PC
+ya vinculado, mover el ratón, escribir, buscar un archivo y descargar una
+captura sin aceptar una solicitud en Windows en cada conexión ordinaria.
+
+Quién controla a quién
+
+  Móvil -> TV     Conservar lo que funciona en 1.8, incluso con el PC apagado.
+  Móvil -> PC     Prioridad. Archivos, entrada, portapapeles, multimedia,
+                  capturas, clips y escritorio remoto mediante RustDesk.
+  PC -> móvil     Acceso activado desde la app. Archivos, administración ADB,
+                  capturas, clips y pantalla interactiva mediante scrcpy.
+  PC -> TV        Administración ADB y scrcpy cuando lo admita el equipo.
+  TV -> otros     Fuera de alcance. La TV solo recibe acciones.
+
+La dirección indica quién inicia la operación. Los archivos pueden viajar
+en ambos sentidos. La TV puede entregar un archivo sin controlar otro equipo.
+
+Decisiones acordadas
+  - Trabajar en LAN. Conservar la conexión directa móvil a TV.
+  - Vincular una vez los equipos de confianza. Respetar los permisos del SO.
+  - Abrir la app para activar o apagar la recepción en el móvil. Widget opcional.
+  - Grabar en origen durante 15, 35, 45 o 60 segundos y transferir al terminar.
+  - Reservar el vídeo en directo para sesiones solicitadas expresamente.
+  - Priorizar lógica, pruebas y consumo. Prototipar desde el principio las
+    tres pantallas clave y dejar el acabado visual para el final.
+
+Los valores y elecciones técnicas siguientes son propuestas iniciales ajustables.
+Las versiones son hitos orientativos, sin fechas ni garantías de rendimiento.
+
+02. DECISIONES DE INTERACCIÓN QUE CONVIENE FIJAR DESDE EL PRINCIPIO
+------------------------------------------------------------------
+Regla común: mostrar siempre quién recibe la acción. Cada tarea conserva el
+destino que tenía al iniciarse aunque cambie la selección en pantalla.
+
+A. Mis dispositivos
+  - Inicio del móvil: PC y TV guardados, más «Añadir dispositivo».
+    Inicio del PC: móvil y TV. Recordar el último destino sin enviar órdenes.
+  - Cada tarjeta muestra nombre editable, tipo, estado y herramientas admitidas.
+    IP, puerto, identidad y último error quedan en Detalles.
+  - Distinguir «Vinculado» de «Disponible». Mostrar también conectando,
+    requiere autorización, receptor apagado si consta, reconectando y sin
+    respuesta. No atribuir una causa que no se haya podido comprobar.
+  - Al tocar el equipo, conectar y abrir sus herramientas. Si una función
+    requiere permisos, explicar qué activar y ofrecer acceso a los ajustes.
+  - Separar «Desconectar» de «Olvidar y revocar». Confirmar la revocación.
+  - En el móvil, separar «Controlar PC» de «Permitir acceso desde PC».
+    Este último interruptor empieza apagado, también después de reiniciar.
+    Al activarlo, mostrar equipo autorizado, servicios activos y botón Parar.
+
+  Prueba del prototipo: cambiar entre PC y TV, apagar uno y comprobar que
+  ninguna acción pendiente acaba ejecutándose en el otro.
+
+B. Mando vertical del móvil
+  - Cabecera fija con destino, estado y salida. Pestañas Ratón, Teclado y
+    Multimedia para PC. Conservar cruceta, aceptar, atrás e inicio para TV.
+  - Abrir en Ratón para PC. Panel táctil grande, botones izquierdo y derecho
+    accesibles con el pulgar y franja inferior de teclas especiales.
+  - Un dedo mueve el puntero de forma relativa. Un toque hace clic izquierdo,
+    dos toques hacen doble clic, dos dedos desplazan la rueda. Mantener el
+    botón izquierdo y deslizar permite arrastrar. Incluir clic central.
+  - Sensibilidad ajustable por destino. Usar el teclado del móvil para texto
+    Unicode y eventos físicos para Ctrl, Alt, Mayús, Win, Esc, Tab y Enter.
+    Mostrar modificadores activos. Probar Ctrl+C, Ctrl+V, Alt+Tab y Win+D.
+  - Multimedia: volumen, silencio, reproducción, pausa, anterior y siguiente.
+    El mando inicial no incluye emulación de un gamepad Xbox.
+  - Portapapeles de texto bajo acción explícita: «Enviar al PC», «Traer del
+    PC» y «Pegar». Distinguir copiar de escribir en la ventana activa.
+  - Al bloquear, salir, perder sesión o cambiar de equipo, soltar teclas y
+    botones en el receptor. Sin conexión permanente del mando en segundo plano.
+    Mantener pantalla encendida solo durante el uso si el usuario lo habilita.
+
+  Prueba del prototipo: manejarlo con una mano, escribir «Mañana, café y ñ»,
+  arrastrar un archivo y cortar la Wi-Fi con Ctrl pulsado. No debe quedar
+  ninguna tecla retenida. Probar mientras se copia un archivo grande.
+
+C. Explorador dual
+  - Inicio: panel local a la izquierda y destino elegido a la derecha.
+    En vertical estrecho, permitir alternar paneles con ambas rutas visibles.
+    Conservar selección y posición al cambiar de panel u orientación.
+  - Cada panel tiene selector de equipo, ruta, subir, búsqueda, ordenación,
+    selección múltiple, actualizar y espacio libre cuando esté disponible.
+    Recordar la última carpeta válida por equipo y comprobar acceso al abrir.
+  - Mostrar unidades y carpetas Windows autorizadas. No compartir discos
+    completos de forma predeterminada. Respetar permisos de cada plataforma.
+  - Acciones: copiar, mover, crear carpeta, renombrar, eliminar, abrir,
+    previsualizar y editar texto cuando el extremo lo permita.
+  - Mostrar origen, destino y dirección antes de ejecutar. Copiar por defecto.
+    Si hay conflicto, preguntar entre omitir, renombrar o reemplazar.
+    Confirmar borrados, reemplazos y movimientos entre equipos.
+  - En un movimiento remoto, copiar a un temporal, verificar, publicar y solo
+    entonces borrar el original. Si falla el borrado, informar que hay dos copias.
+  - Cola visible con progreso, bytes, velocidad, cancelar y reintentar.
+    Reanudar solo si ambos extremos lo admiten y el origen sigue siendo el mismo.
+  - Ampliación posterior: ordenar desde el móvil una copia directa TV a PC
+    si el PC tiene acceso ADB a la TV. Evitar relés ocultos por el teléfono.
+
+  Prueba del prototipo: copiar en ambos sentidos, resolver nombres repetidos,
+  cortar la red durante un movimiento y comprobar que se conserva el original.
+
+03. ARQUITECTURA Y REPARTO DE RESPONSABILIDADES
+-----------------------------------------------
+En la carpeta revisada se encontró la app Java Android 1.8 y su compilación
+desde Windows. No se localizó un gestor de escritorio. Antes de crear uno,
+comprobar si existe en otro directorio. Conservar la documentación funcional
+actual como referencia de regresión.
+
+Android: mantener Java, build.ps1 y los recursos existentes al iniciar.
+  Main.java          Extraer conexión, tareas y capturas por pasos.
+  AdbClient.java     Conservar ADB directo, shell, push y pull por bloques.
+  FilePanels.java    Separar los paneles de la ejecución de operaciones.
+  RemoteInput.java   Traducir gestos a eventos independientes del transporte.
+  CursorReceiver     Mantener cursor de TV y su permiso de acceso.
+  ShellTerminal      Mantener terminal ADB separada del control LAN del PC.
+  PreviewProvider    Conservar previsualización con acceso limitado.
+  Style.java         Mantener hasta el rediseño final.
+
+Windows: proponer ADBkike Bridge en C#/.NET con integración Win32. Agente
+ligero en la sesión del usuario, bandeja, arranque configurable al iniciar
+sesión y ventana de gestión abierta solo a petición. Evitar privilegios de
+administrador por defecto. No prometer control de UAC ni del escritorio seguro.
+
+Contratos comunes, independientes de los controles gráficos
+  DeviceConnection   Identidad, capacidades, conexión, estado y desconexión.
+  FileEndpoint       Listar, leer, escribir, crear, renombrar y eliminar.
+  InputEndpoint      Puntero, teclas, texto, mando y liberación de entrada.
+  CaptureEndpoint    Capturar, iniciar clip, detener y consultar resultado.
+  TransferJob        Progreso, cancelación, verificación, recuperación y error.
+  Launcher           Comprobar instalación, iniciar y cerrar sesiones propias.
+
+Compartir esquemas versionados y ejemplos de prueba entre Java y .NET.
+Separar adaptadores para almacenamiento local, ADB Android, LAN y Windows.
+Cada operación incluye identidad del destino, ID de tarea, plazo y cancelación.
+Separar las colas de entrada, control y transferencias. Limitar concurrencia
+por equipo y evitar escrituras simultáneas sobre el mismo archivo.
+
+04. VINCULACIÓN, RED Y PERMISOS
+-------------------------------
+  1. En Windows, «Añadir móvil» genera un QR temporal de un solo uso con
+     información de conexión e identidad verificable del PC.
+  2. El móvil lo lee. Confirmar el equipo y los permisos iniciales en el PC.
+     Guardar credenciales en almacenes protegidos de cada sistema.
+  3. Redescubrir por mDNS/DNS-SD. Ofrecer IP y puerto manuales si falla.
+     Identificar por clave vinculada, nunca únicamente por IP o nombre.
+  4. Reconectar con autenticación mutua sobre TLS. Si cambia la identidad,
+     bloquear la conexión y pedir una nueva vinculación explícita.
+  5. Permitir revocar por equipo y cerrar sesiones activas. Al perder el
+     móvil, poder revocarlo desde la bandeja de Windows.
+
+Permisos independientes: archivos por carpeta y lectura/escritura, entrada,
+portapapeles, captura y lanzadores. Restringir el firewall a redes privadas
+y subredes autorizadas. Sin exposición automática a Internet. Validar rutas,
+enlaces y uniones de Windows. No aceptar comandos arbitrarios del sistema
+desde el protocolo LAN. Excluir texto, portapapeles y secretos de los registros.
+
+ADB y el agente propio tienen autorizaciones diferentes. La app 1.8 usa ADB
+TCP clásico. Desde Windows, usar Android Platform Tools y seleccionar siempre
+el destino concreto. Preferir emparejamiento inalámbrico moderno si lo admite.
+No asumir que todos usan el puerto 5555. Detectar cambios de puerto e IP.
+
+El interruptor del móvil detiene el receptor propio y sus sesiones. No revoca
+por sí solo las claves ADB ni apaga la depuración del sistema. Mostrar este
+estado por separado y ofrecer instrucciones para apagarla o revocar al PC.
+Si Android exige autorización, guiar al usuario desde la app. Sin widget obligatorio.
+
+Conexión: distinguir falta de red, espera de autorización, rechazo y timeout.
+Referencia 1.8: conexión TCP 3,5 s, lectura inicial 5 s, autorización 25 s
+y lectura de transferencias 30 s. Medir antes de modificar estos valores.
+Añadir límite total por tarea y reintentos de 1, 2, 4, 8 y hasta 30 s con
+variación mientras la sesión esté activa. Detenerlos al cerrar la herramienta.
+No repetir automáticamente teclas, borrados, instalaciones ni acciones cuyo
+resultado sea incierto. Consultar primero el ID de tarea si está disponible.
+
+05. CONTRATO LAN INICIAL
+-------------------------
+Control interactivo mediante WebSocket seguro. Archivos por HTTPS separado.
+Mensajes con versión, sesión, secuencia, destino, tipo y datos. Ejemplo:
+
+  {"v":1,"session":"s42","seq":185,"target":"pc01",
+   "type":"pointer.move","payload":{"dx":12,"dy":-4}}
+
+  session.open / close         Negociar capacidades y terminar la sesión.
+  pointer.move                 Sumar desplazamientos cada 8 a 16 ms al mover.
+  pointer.button / scroll      Botón y estado, rueda horizontal y vertical.
+  keyboard.down / up           Código físico y modificadores ordenados.
+  keyboard.text                Texto UTF-8 confirmado por el teclado móvil.
+  remote.key                   Acciones lógicas de navegación y multimedia.
+  clipboard.read / write       Texto limitado, con acción explícita.
+  input.releaseAll             Liberar cualquier entrada retenida.
+  files.* / transfer.*         Operaciones de panel y seguimiento de copias.
+  capture.* / recording.*      Capturas, clips y consulta de tareas.
+  launcher.*                   Solo aplicaciones y perfiles autorizados.
+
+Validar tamaño, permisos, sesión y secuencia. Devolver resultado o código de
+error ligado a la solicitud. Una sesión de entrada por destino inicialmente.
+El receptor libera teclas también al caducar la sesión sin recibir el cierre.
+En TV conservar el adaptador ADB actual. Su entrada de texto está limitada a
+ASCII y 500 caracteres. Probar Unicode aparte antes de anunciar compatibilidad.
+
+06. CAPTURAS, CLIPS Y ESCRITORIO REMOTO
+--------------------------------------
+Pantalla: elegir destino, monitor si procede y Captura o 15 / 35 / 45 / 60 s.
+Propuesta inicial: PNG, MP4 sin audio, descarga automática y conservación de
+copia en origen desactivada tras verificar. Mostrar espacio y carpeta de salida.
+En Android mantener Descargas/Herramientas ADB. En PC, carpeta configurable.
+
+  Móvil pide al PC   Captura local de Windows y descarga HTTPS al móvil.
+  Móvil pide a TV    Mantener screencap o screenrecord y pull de 1.8.
+  PC pide a móvil    ADB autorizado y pull. Alternativa local con MediaProjection
+                     y consentimiento cuando proceda.
+  PC pide a TV       ADB autorizado y pull al PC.
+
+Para enviar un clip ya creado en sentido inverso, usar el explorador.
+Flujo: solicitado -> grabando -> finalizando -> listo -> transfiriendo ->
+verificado -> limpieza. No enviar fotogramas en directo durante los clips.
+Si falla la descarga, conservar temporal recuperable con caducidad y cuota
+visibles. Revisar la limpieza incondicional de saveCapture en Main.java.
+Probar duración, reproducción, integridad, falta de espacio y pérdida de Wi-Fi.
+Informar de permisos o protección DRM cuando se conozca la causa. Un archivo
+no vacío puede contener una imagen negra. No eludir contenido protegido.
+
+RustDesk, móvil a PC: comprobar instalación y versión, iniciar bajo demanda,
+abrir el cliente móvil y probar acceso desatendido autorizado en LAN. Verificar
+si permite enlace directo. Si no, abrir el cliente y mostrar el paso pendiente.
+La vinculación de Bridge no sustituye la autorización propia de RustDesk.
+
+scrcpy, PC a móvil o TV: seleccionar serial ADB, validar autorización y lanzar
+perfiles ligero, normal o alta calidad. Probar control sin vídeo si se admite.
+Detectar duplicados, registrar procesos propios y respetar sesiones externas.
+Verificar que ambos lanzadores funcionan con Internet desconectado antes de
+dar por cumplido el funcionamiento local. No guardar contraseñas en texto plano.
+
+07. CONSUMO Y MODO JUEGO
+-------------------------
+Reposo en PC: escucha y descubrimiento ligeros, sin capturar, codificar ni
+mantener sesiones visuales propias. En móvil: receptor apagado por defecto,
+mando activo solo durante el uso y transferencias largas visibles y cancelables.
+
+Combinar aplicación en primer plano, monitor, pantalla completa, señales de
+Windows y lista editable de juegos y excepciones. Evitar cambios repetidos
+al usar Alt+Tab. Ofrecer indicador visible y anulación manual.
+
+Durante un juego, conservar ratón y teclado. Bloquear capturas automáticas,
+pedir confirmación para una nueva grabación manual y limitar copias si se
+configura. Pausar la captura activa si es compatible o finalizar el segmento
+sin corromperlo. Para vídeo en directo, probar pausa o cierre de sesiones
+gestionadas según política. No cerrar sesiones ajenas. No reiniciar una
+grabación ni un escritorio remoto sin autorización al salir del juego.
+
+Metas de laboratorio, todavía sin medir
+  - PC en reposo: CPU media inferior al 0,5 % y memoria privada menor de 50 MB.
+  - Mando en Wi-Fi estable: mediana menor de 30 ms y p95 menor de 60 ms.
+  - Comparar varias partidas equivalentes con y sin agente. Objetivo de
+    variación inferior al 1 % en FPS medios y al 2 % en mínimos del 1 %.
+  - Registrar tiempos de fotograma, CPU, GPU, memoria, tráfico y batería.
+  - Probar pantalla exclusiva, sin bordes, navegador, Alt+Tab, dos monitores,
+    suspensión, reactivación y grabación en curso. Documentar falsos positivos.
+
+08. LOTES Y CRITERIOS PARA AVANZAR
+----------------------------------
+1.8    Referencia. Documentar pruebas móvil a TV, conservar una compilación
+       conocida y comprobar que el flujo funciona con Windows apagado.
+1.9    Extraer contratos gradualmente. Prototipar dispositivos, mando y
+       explorador. Repetir las pruebas de 1.8 tras cada extracción.
+1.9.1  Bridge mínimo. Vincular, reconectar tras cambio de IP, rechazar equipos
+       desconocidos, revocar y medir reposo desde el primer prototipo.
+1.9.2  Mando y portapapeles. Superar las pruebas de entrada del apartado 02.
+1.9.3  Explorador PC. Copiar varios GB en ambos sentidos, verificar integridad,
+       probar conflictos, desconexión, cancelación y carpetas restringidas.
+1.9.4  Captura PC. Descargar PNG y las cuatro duraciones de MP4. Comprobar
+       ausencia de vídeo en red durante la grabación y recuperación posterior.
+       Cierre del primer MVP: completar el recorrido del apartado 01.
+1.9.5  PC administra Android. Activar recepción desde la app, listar, copiar,
+       instalar APK simple y dividido, desinstalar una app de prueba, consultar
+       almacenamiento, ejecutar terminal, capturar y grabar. Probar móvil y TV
+       conectados a la vez. Verificar el alcance real del interruptor de apagado.
+1.9.6  Lanzadores. Abrir y cerrar RustDesk y scrcpy en el destino correcto.
+       Probar herramienta ausente, autorización pendiente y sesión ya abierta.
+1.9.7  Estabilidad. Ejecutar la matriz de juegos, red y consumo. Registrar
+       mediciones, corregir fallos y repetir regresiones móvil a TV.
+2.0    Acabado visual. Unificar estilos, iconos, tipografía, contraste y estados.
+       Revisar orientación, accesibilidad, foco con mando de TV y ergonomía.
+       Añadir accesos directos o widget solo si aportan valor.
+
+Trabajar en cambios pequeños y reversibles. Para cada lote anotar archivos
+tocados, pruebas realizadas, resultados observados y cómo volver atrás.
+
+09. DATOS QUE FALTAN ANTES DE CERRAR DECISIONES TÉCNICAS
+--------------------------------------------------------
+  [ ] Confirmar si hay un gestor Windows existente en otra carpeta.
+  [ ] Registrar modelos, versiones Android y tipo de depuración de móvil y TV.
+  [ ] Identificar versiones y rutas de Platform Tools, RustDesk y scrcpy.
+  [ ] Elegir carpetas y permisos Windows durante el primer emparejamiento.
+  [ ] Probar descubrimiento con el router real y sin conexión a Internet.
+  [ ] Definir monitor inicial, necesidad de audio, cuota y caducidad de clips.
+  [ ] Elegir juegos de prueba y política de pausa de sesiones externas.
+
+Primer lote recomendado: pruebas de referencia de 1.8, contrato de dispositivo
+y prototipo de selección de destino. Evitar una reescritura general antes de
+probar una conexión real entre el móvil y el agente mínimo de Windows.

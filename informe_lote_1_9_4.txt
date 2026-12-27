@@ -1,0 +1,51 @@
+ADBkike · lote 1.9.4 · 26 de diciembre de 2026
+Proyecto E:\PROYECTOS\ADBkike
+
+ENTREGA
+Bridge Release compilado sin errores ni advertencias. Al iniciar el trabajo no había un agente activo. Se inició el nuevo EXE para medirlo y se dejó en la bandeja. Antes de volver a compilar sobre esa ruta, usa Salir en la bandeja.
+APK instalada en el móvil 2311DRK48G mediante adb install -r. Firma igual a 1.9.3. firstInstallTime conservado en 2026-12-26 17:41:10, lastUpdateTime 19:58:43. Se comprobó Mis dispositivos, BOTELLO vinculado y disponible por LAN, y el botón Capturas PC. Con cero permisos concedidos, pulsar el botón mantuvo la vista de dispositivos sin habilitar captura. No se modificó la TV.
+E:\PROYECTOS\ADBkike\build\lot194\build\Herramientas-ADB.apk
+2026-12-26 19:58:34 -05:00 · 736600 bytes
+SHA-256 8E5C1F31023CF282A5355765FDABA4F5325100D675014FFCCB5C4A5BB5901111
+El identificador y el manifiesto de 1.8 permanecen intactos. La versión del lote se distingue por el artefacto y su hash.
+
+ARCHIVOS FUENTE
+En bridge-windows/Bridge se crearon Captures.cs (permisos, persistencia y tareas), MediaTab.cs (gestión), DesktopWorker.cs (DXGI) y Mp4.cs (Media Foundation). Se modificaron Bridge.csproj, Program.cs, Trust.cs, Server.cs y FileServer.cs.
+En bridge-windows/Tests se creó MediaTests.cs y se modificó Program.cs. Se actualizó bridge-windows/session-v1.schema.json.
+En app/src/main/java/local/adb/manager se crearon PcCaptures.java y MediaCheck.java. Se modificaron BridgePrototype.java, BridgeLink.java y FileApi.java. Se creó tests/MediaCheckTest.java y este informe.
+Se reutilizan BridgeSocket, LanV1 y TransferIO. No se editaron RustStyleInputView, el explorador dual, Main, el flujo TV ni build.ps1. No se añadieron lanzadores ni administración de Android.
+Nota de lectura de Main.java, saveCapture, línea 2269. La ruta anterior usa sleep 4, screencap o screenrecord en Android por ADB, comprueba test -s y hace pull a MediaStore con IS_PENDING. La captura del PC usa el mismo destino de Descargas, con transporte y motor independientes.
+
+IMPLEMENTACIÓN Y LÍMITES
+Gestionar > Capturas y grabaciones. Autorización por certificado del móvil, desactivada por defecto. Marcar el móvil, seleccionar monitor y carpeta para copias permanentes, ajustar cuota y horas y pulsar Guardar ajustes. Reconectar cerrando y abriendo Mis dispositivos. Al retirar el permiso se rechazan órdenes y descargas posteriores. El permiso no concede acceso a Carpetas compartidas.
+WSS /v1 TCP 41791 negocia capture y recording conjuntamente. capture.png y recording.start reciben monitor y keep, y la segunda recibe seconds. recording.stop y capture.cancel reciben id. HTTPS mTLS TCP 41891 usa GET /media para monitores y estado, GET /media/download con X-Id y POST /media/confirm con X-Id y X-Sha256. El propietario se determina por el certificado. Durante una grabación solo hay control, consultas de estado y heartbeat. Los bytes del clip solo se sirven después de finalizarlo.
+Un proceso hijo del mismo EXE usa DXGI Desktop Duplication y D3D11 con copia CPU de la textura, PNG nativo o Media Foundation Sink Writer H.264 RGB32 a 10 fps, objetivo 4 Mbit/s, sin audio. Sin dependencias de vídeo externas. En dimensiones impares se recorta hasta un píxel por eje para MP4. No se fuerza codificación por hardware. Se eligió DXGI porque se pudo probar en este escritorio sin incorporar otro SDK. No hay captura circular ni motor activo entre tareas. No se intenta capturar UAC ni eludir DRM. Los píxeles protegidos pueden quedar negros aunque la integridad sea correcta. Un cambio de escritorio, de modo de pantalla o de GPU puede interrumpir la tarea.
+Una tarea simultánea por PC. requested, recording, finalizing, ready, transferring, verified y cleanup, además de error y cancelled. Los últimos estados de verificación y limpieza son transitorios. Detener finaliza antes el MP4. Cancelar descarta el parcial. Se revisan las cajas moov y mdat del MP4, longitud y SHA-256, sin decodificar todas las muestras.
+Temporales bajo %LOCALAPPDATA%\ADBkikeBridge\pending, ajustes en captures.json. Predeterminados 512 MiB y 24 h, máximo 256 entradas. Control de cuota durante escritura y al finalizar, con posible exceso momentáneo mientras se escribe un bloque. Caducidad periódica y al consultar. Los listos se recuperan al reiniciar. Las grabaciones interrumpidas al salir del agente no se reanudan. Conservar copia guarda otro archivo fuera de cuota en la carpeta elegida, inicialmente saved dentro del perfil de Bridge. La limpieza de temporales no borra esa copia. Elegir una carpeta privada.
+Android 29+ descarga en bloques de 65536 bytes a MediaStore.Downloads con IS_PENDING, relee tamaño y SHA-256, publica y después confirma. Un corte permite repetir desde el principio en pendientes. Si se pierde la respuesta al confirmar, comprobar primero Descargas para evitar duplicados. Al cerrar la pantalla se interrumpe la descarga en curso. La grabación iniciada en PC puede terminar y recuperarse luego. No se registran contenidos.
+
+REPRODUCCIÓN DESDE LA RAÍZ EN POWERSHELL
+$env:DOTNET_ROOT="$PWD/build/dotnet-sdk"; $env:DOTNET_CLI_HOME="$PWD/build/dot-home"; $env:NUGET_PACKAGES="$PWD/build/packages"; $dot="$env:DOTNET_ROOT/dotnet.exe"; & $dot build bridge-windows/ADBkike.sln -c Release --no-restore
+& .\bridge-windows\Tests\bin\Release\net8.0-windows\BridgeTests.exe
+& .\bridge-windows\Tests\bin\Release\net8.0-windows\BridgeTests.exe --codec build/fixture194
+Para el diagnóstico opcional de un fotograma real en memoria se añade --dxgi a --codec. Ejecutar los tests por el EXE, porque el propio ejecutable inicia un hijo de prueba con imagen sintética.
+& .\bridge-windows\Bridge\bin\Release\net8.0-windows\ADBkikeBridge.exe
+$sdk='C:/Users/botel/AppData/Local/Android/Sdk'; $out='build/lot194'; New-Item -ItemType Directory -Force "$out/.signing" | Out-Null; Copy-Item build/lot19/.signing/adbkike.jks "$out/.signing/"; Copy-Item build.ps1 $out; Copy-Item app $out -Recurse -Force; & ./$out/build.ps1 -Sdk $sdk
+$out='build/lot194'; $json=(Get-ChildItem "$HOME/.gradle/caches/modules-2/files-2.1/org.json/json" -Recurse -Filter json-20260522.jar | Select-Object -First 1).FullName
+javac --release 8 -encoding UTF-8 -classpath "$json;$out/build/classes" -d "$out/test" tests/LanV1Test.java tests/TransferIOTest.java tests/DialStepsTest.java tests/MediaCheckTest.java
+$cp="$json;$out/build/classes;$out/test"
+foreach($test in 'LanV1Test','TransferIOTest','DialStepsTest','MediaCheckTest'){java -cp $cp "local.adb.manager.$test";if($LASTEXITCODE){throw $test}}
+& "$sdk/platform-tools/adb.exe" -s 6DUW59S89PNZT4DE install -r "$out/build/Herramientas-ADB.apk"
+Se usó copia aislada de la clave de build/lot19/.signing/adbkike.jks. No se requiere Gradle para compilar la app. El JAR org.json local solo sirve para los tests JVM.
+
+PRUEBAS Y MEDICIONES
+build/tests194.log contiene 57 PASS de Windows, entre ellos negociación WSS, rechazo de 35 s, permiso inicial, aislamiento de carpetas, revocación de permiso con sesión abierta, recuperación tras reinicio, corte de descarga HTTPS local, integridad, rechazo de confirmación prematura y de hash incorrecto, limpieza, cuota y caducidad. Con fotogramas sintéticos se verificaron PNG, detención manual del MP4, conservación y cancelación. Se mantuvieron las pruebas de confianza, entrada y archivos. --codec generó cuatro MP4 sintéticos de 640x360 y comprobó duración mvhd exacta de 15, 30, 45 y 60 s, avc1 y ausencia de soun. La prueba DXGI separada obtuvo 1920x1080 en memoria sin guardar la pantalla.
+Java pasó LanV1Test, TransferIOTest, DialStepsTest y MediaCheckTest, incluidos datos alterados, longitud, cabeceras y duraciones. build.ps1 emitió los avisos de APIs obsoletas y operaciones no comprobadas en Main.
+build/idle194.json contiene la medición Release real, PID 17088, 65,1895 s sin sesión ni tareas, 13 muestras de memoria, WSS y HTTPS escuchando en IP privada y loopback, mDNS UDP 5353 activo. CPU media 0,01348 % del equipo (delta TotalProcessorTime sobre tiempo transcurrido dividido por 16 procesadores lógicos). Memoria privada media 16,061 MiB, máximo muestreado 16,566 MiB. Cumple ambos objetivos. Un único proceso Bridge en las muestras. Al terminar no figuraban mfplat, mfreadwrite ni mfh264enc en el agente. Medición en reposo, no durante codificación.
+
+PRUEBA FÍSICA GUIADA PENDIENTE CON PERMISO EXPLÍCITO
+1. En la bandeja autorizar solo el móvil en Capturas y grabaciones. Guardar ajustes, reabrir Mis dispositivos > Capturas PC. Mostrar contenido no sensible. Elegir monitor si hay varios. Capturar pantalla y comprobar en el visor la orientación, resolución y destino Descargas/Herramientas ADB.
+2. Grabar sucesivamente 15, 30, 45 y 60 s. Comprobar duración y ausencia de audio con el reproductor. Probar Detener a mitad y Cancelar en otra toma. Activar Conservar copia en PC y comprobar que sobrevive a la confirmación. Probar Descargar al finalizar desmarcado.
+3. Desactivar Wi-Fi después de recibir el ID y antes del final. Reconectar y descargar el pendiente. Repetir cortando durante el progreso. Confirmar que el temporal queda disponible hasta completar y verificar la descarga. Comparar SHA-256 con la copia del PC mediante Get-FileHash y en el móvil mediante sha256sum si se desea.
+4. En Monitor de recursos de Windows observar tráfico por proceso con el resto de las transferencias detenidas. Durante el clip solo debe haber ráfagas pequeñas de control y estado. Con descarga automática apagada esperar a Listo y comprobar que el tráfico del tamaño del vídeo empieza únicamente al pulsar Descargar. Repetir tras retirar permiso y confirmar que ya no se puede descargar ni iniciar tareas.
+5. Revisar cuota y caducidad con material de prueba y limpiar solo si no hay pendientes importantes de otros móviles. La prueba de red física con capturas autorizadas, varios monitores y los cortes Wi-Fi reales sigue pendiente. No se habilitó el permiso del usuario para simularla.

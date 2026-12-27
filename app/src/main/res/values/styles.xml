@@ -1,0 +1,30 @@
+<resources>
+    <style name="AdbTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0F141C</item>
+        <item name="android:statusBarColor">#0B0F16</item>
+        <item name="android:navigationBarColor">#0B0F16</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:colorBackground">#0F141C</item>
+        <item name="android:textColorPrimary">#E8EEF7</item>
+        <item name="android:textColorSecondary">#93A4BD</item>
+        <item name="android:textColorHint">#8294AE</item>
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="android:colorAccent">#85AFFF</item>
+        <item name="android:colorControlNormal">#93A4BD</item>
+        <item name="android:colorControlActivated">#85AFFF</item>
+        <item name="android:colorControlHighlight">#3385AFFF</item>
+        <item name="android:alertDialogTheme">@style/AdbDialog</item>
+    </style>
+
+    <style name="AdbDialog" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorBackground">#161D28</item>
+        <item name="android:windowBackground">#161D28</item>
+        <item name="android:textColorPrimary">#E8EEF7</item>
+        <item name="android:textColorSecondary">#93A4BD</item>
+        <item name="android:textColorHint">#8294AE</item>
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="android:colorAccent">#85AFFF</item>
+        <item name="android:colorControlActivated">#85AFFF</item>
+    </style>
+</resources>

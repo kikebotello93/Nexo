@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ADBkike Bridge 1.9.6 — WSS /v1 y negociación HTTPS",
+  "type": "object",
+  "required": ["v","session","seq","target","type","payload"],
+  "allOf":[
+    {"if":{"properties":{"type":{"enum":["capture.png","recording.start"]},"payload":{"not":{"required":["ok"]}}}},
+     "then":{"properties":{"payload":{"required":["monitor","keep"]}}}},
+    {"if":{"properties":{"type":{"const":"recording.start"}}},
+     "then":{"properties":{"payload":{"required":["seconds"],"properties":{"seconds":{"enum":[15,30,45,60]}}}}}},
+    {"if":{"properties":{"type":{"enum":["recording.stop","capture.cancel"]},"payload":{"not":{"required":["ok"]}}}},
+     "then":{"properties":{"payload":{"required":["id"],"properties":{"id":{"type":"string"}}}}}}
+  ],
+  "properties": {
+    "v": {"const": 1},
+    "session": {"type":"string","minLength":1,"maxLength":96},
+    "seq": {"type":"integer","minimum":1},
+    "target": {"type":"string","pattern":"^[A-F0-9]{64}$"},
+    "type": {"enum":["session.open","heartbeat","session.close","input.releaseAll",
+      "keyboard.down","keyboard.up","keyboard.pin","keyboard.text","remote.key",
+      "pointer.move","pointer.scroll","pointer.button","clipboard.read","clipboard.write",
+      "capture.png","recording.start","recording.stop","capture.cancel"]},
+    "payload": {
+      "type":"object",
+      "properties":{
+        "name":{"type":"string","minLength":1,"maxLength":80},
+        "token":{"type":"string","pattern":"^([A-F0-9]{48})?$"},
+        "receiver":{"enum":["on","off"],"description":"Estado manual. Disponible solo con canal mTLS /receiver activo."},
+        "ok":{"type":"boolean"},
+        "id":{"type":["string","null"],"pattern":"^[a-f0-9]{32}$"},
+        "liveTicket":{"type":["string","null"],"pattern":"^[0-9a-f]{32}$"},
+        "monitors":{"type":["array","null"],"items":{"type":"string"}},
+        "preferred":{"type":["string","null"]},
+        "monitor":{"type":"string","minLength":1},
+        "keep":{"type":"boolean"},
+        "seconds":{"enum":[15,30,45,60,null]},
+        "error":{"type":["string","null"]},
+        "capabilities":{"type":"array","items":{"enum":["input","clipboard","files","capture","recording","receiver","live"]}},
+        "filePort":{"type":"integer","minimum":0,"maximum":65535,"description":"Puerto HTTPS mTLS independiente. 0 sin autorización."},
+        "code":{"type":"string"},"key":{"type":"string"},
+        "text":{"type":["string","null"],"maxLength":512},
+        "button":{"enum":["left","right","middle"]},"down":{"type":"boolean"},
+        "pinned":{"type":"boolean"},"absolute":{"type":"boolean"},
+        "dx":{"type":"integer"},"dy":{"type":"integer"},
+        "x":{"type":"integer"},"y":{"type":"integer"}
+      }
+    }
+  }
+}
