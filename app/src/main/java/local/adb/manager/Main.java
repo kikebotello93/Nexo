@@ -222,15 +222,9 @@ public final class Main extends Activity {
             }
         });
         button(page, "Ver almacenamiento", () -> run("Leyendo almacenamiento…", this::storage, this::showStorage));
-        button(page, "Limpiar almacenamiento", () -> confirm("Liberar espacio",
-                "Android intentará purgar cachés hasta dejar 2 GB libres en el destino. Puede cerrar apps en segundo plano.",
-                () -> run("Limpiando cachés del sistema…", client -> {
-                    String before = storage(client);
-                    checked(client, "pm trim-caches 2G", 90000);
-                    return "Antes\n" + before + "\n\nDespués\n" + storage(client);
-                }, this::show)));
+        button(page, "Limpiar almacenamiento", this::previewClean);
         button(page, "Estadísticas del dispositivo", () -> run("Leyendo estadísticas…", this::deviceStats, this::showStats));
-        button(page, "Procesos y apps activas", () -> run("Leyendo procesos…", this::activeApps, this::showActiveApps));
+        button(page, "Procesos y apps activas", this::openDashboard);
         button(page, "Optimizar apps en segundo plano", () -> confirm("Optimizar segundo plano",
                 "Android cerrará los procesos en segundo plano que considere prescindibles.",
                 () -> run("Optimizando…", client -> {
@@ -373,8 +367,10 @@ public final class Main extends Activity {
             boolean connected=adb.connected(key);
             String model=adb.label(key);
             LinearLayout box=card(adbCards,model,adb.icon(key));
+            more((LinearLayout)box.getChildAt(0),false,key);
+            String details=adb.details(key);
             TextView info=caption(box,(connected?"ADB conectado":"Guardado")+
-                (model.equals(key)?"":"   ·   "+key),12,Style.SECONDARY);
+                (model.equals(key)?"":"   ·   "+key)+warning(key,false)+(details.isEmpty()?"":"\n"+details),12,Style.SECONDARY);
             info.setPadding(0,dp(9),0,0);statusDot(info,connected);
             LinearLayout actions=row(box);
             Button toggle=compact("",()->toggleAdb(key));
@@ -389,7 +385,7 @@ public final class Main extends Activity {
         refreshState();
     }
     private String activeName(){
-        if(target==1)return link.connected()?link.name():"PC";
+        if(target==1)return link.name();
         if(target==2)return TARGETS[2];
         String key=endpoint();
         return adb.addresses().contains(key)?adb.label(key):TARGETS[0];
@@ -401,13 +397,13 @@ public final class Main extends Activity {
             String label=adb.label(id);
             labels.add(label.equals(id)?id:label+" · "+id);
         }
-        labels.add("PC");labels.add("Este equipo");labels.add("+ Añadir equipo ADB");
+        labels.add(link.name());labels.add("Este equipo");labels.add("+ Añadir o escanear equipo");
         int current=target==0?ids.indexOf(endpoint()):ids.size()+target-1;
         new AlertDialog.Builder(this).setTitle("Equipo activo")
             .setSingleChoiceItems(labels.toArray(new String[0]),current,(d,i)->{
                 d.dismiss();
                 if(i<ids.size()){if(selectAdb(ids.get(i)))navigate(tab);}
-                else if(i==ids.size()+2)choose(0,"Conexión");
+                else if(i==ids.size()+2)connectMenu();
                 else choose(i-ids.size()+1,tab);
             }).show();
     }
@@ -463,17 +459,20 @@ public final class Main extends Activity {
         equipment=caption(picker,"",13,Style.TEXT);equipment.setSingleLine();
         network=caption(picker,"",11,Style.SECONDARY);network.setSingleLine();
         picker.setOnClickListener(v->pickTarget());
-        Button add=compact("+ Conectar",this::connectMenu);
-        add.setBackground(Style.primaryButton(this,12));add.setTextColor(Style.TEXT);add.setPadding(dp(14),0,dp(14),0);add.setSingleLine();
+        disconnect=compact("",()->{
+            if(target==1)togglePc();
+            else if(target==2)bridge.developer();
+            else if(adb.addresses().contains(endpoint()))toggleAdb(endpoint());
+            else if(selectedSection.equals("Conexión"))controls.get(0).performClick();
+            else choose(0,"Conexión");
+        });
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,dp(44));p.leftMargin=dp(8);
-        top.addView(add,p);
+        top.addView(disconnect,p);
         LinearLayout strip=row(shell);
         strip.setBackgroundColor(Style.STRIP_BG);
         strip.setPadding(dp(14),0,dp(10),dp(8));
         TextView address=caption(strip,"",12,Style.TEXT);
         address.setSingleLine();address.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
-        disconnect=compact("",()->{if(target==1)togglePc();else toggleAdb(endpoint());});
-        strip.addView(disconnect,-2,dp(42));
         adbStrip=strip;adbLabel=address;
         subbar=row(shell);subbar.setPadding(dp(12),0,dp(6),0);
         toolbarTitle=caption(subbar,"",14,Style.TEXT);
@@ -502,6 +501,9 @@ public final class Main extends Activity {
         adbCards=stack();home.addView(adbCards);
         adb=new AdbDevices(getPreferences(MODE_PRIVATE),ui,this::renderAdb);
         LinearLayout pc=card(home,"PC","desktop");
+        LinearLayout pcHead=(LinearLayout)pc.getChildAt(0);
+        pcTitle=(TextView)pcHead.getChildAt(1);
+        more(pcHead,true,"");
         LinearLayout pcState=row(pc);
         pcInfo=caption(pcState,"",12,Style.SECONDARY);
         pcInfo.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
@@ -527,7 +529,7 @@ public final class Main extends Activity {
         tile(row(chooseFiles),"Este equipo ⇄ PC","disk",false,()->choose(1,"Archivos"));
         dashboard.addView(connectionBadge);
         target=getPreferences(MODE_PRIVATE).getInt("initialTarget",0);
-        link.changed=this::refreshState;
+        link.changed=this::renderAdb;
         renderAdb();
         android.text.TextWatcher edited=new android.text.TextWatcher(){
             public void beforeTextChanged(CharSequence s,int from,int count,int after){}
@@ -543,16 +545,138 @@ public final class Main extends Activity {
         while(savedHosts.getChildCount()>1)savedHosts.removeViewAt(1);
         for(String key:adb.addresses()){
             String label=adb.label(key);
-            tile(row(savedHosts),label.equals(key)?key:label+" · "+key,adb.icon(key),false,()->{
-                if(selectAdb(key))navigate("Conexión");
-            });
+            LinearLayout line=row(savedHosts);
+            TextView entry=caption(line,label+" · "+(adb.connected(key)?"Conectado":"Sin conexión")+
+                (label.equals(key)?"":"\n"+key)+warning(key,false)+" "+adb.details(key),13,Style.TEXT);
+            entry.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+            entry.setPadding(0,dp(10),0,dp(10));
+            statusDot(entry,adb.connected(key));
+            entry.setOnClickListener(v->{if(selectAdb(key))navigate("Conexión");});
+            entry.setOnLongClickListener(v->{options(false,key);return true;});
+            more(line,false,key);
         }
+        tile(row(savedHosts),"Escanear red","plug",false,()->scan(""));
         tile(row(savedHosts),"Añadir por IP y puerto","plus",false,()->choose(0,"Conexión"));
+    }
+    private TextView pcTitle;
+    private AlertDialog scanDialog;
+    private String warning(String key,boolean pc){
+        if(key.isEmpty())return "";
+        String prefix=key.split(":")[0]+":";
+        if(!pc&&(adb.conflict(key)||link.address().startsWith(prefix)))return " · IP en conflicto";
+        for(String other:adb.addresses())if((pc||!other.equals(key))&&other.startsWith(prefix))return " · IP en conflicto";
+        return "";
+    }
+    private void more(LinearLayout line,boolean pc,String key){
+        Button menu=compact("⋮",()->options(pc,key));
+        menu.setContentDescription("Opciones de "+(pc?"PC":adb.label(key)));
+        menu.setTextSize(22);menu.setPadding(0,0,0,0);
+        line.addView(menu,dp(44),dp(44));
+    }
+    private void options(boolean pc,String address){
+        if(pc&&!link.paired()){togglePc();return;}
+        String key=pc?link.address():address;
+        new AlertDialog.Builder(this).setTitle(pc?link.name():adb.label(key))
+            .setItems(new String[]{"Editar","Buscar nueva IP","Copiar IP:puerto","Eliminar"},(d,i)->{
+                if(i==2){
+                    getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("IP:puerto",key));
+                    notifyUi("Dirección copiada",false);return;
+                }
+                if(busy||!canLeave())return;
+                if(i==0)editDevice(pc,key,key);
+                if(i==1){
+                    if(pc){choose(1,"Vínculo");link.search();}
+                    else scan(key);
+                }
+                if(i==3){
+                    if(pc){link.forget();return;}
+                    new AlertDialog.Builder(this).setMessage("¿Eliminar "+adb.label(key)+" ("+key+")?")
+                        .setNegativeButton("Cancelar",null).setPositiveButton("Eliminar",(a,b)->{
+                            if(key.equals(endpoint())){host.setText("");port.setText("5555");}
+                            adb.remove(key);
+                        }).show();
+                }
+            }).show();
+    }
+    private void editDevice(boolean pc,String old,String proposed){
+        LinearLayout body=stack();body.setPadding(dp(20),dp(8),dp(20),0);
+        String[] pair=proposed.split(":");
+        EditText alias=connectionField("Alias",pc?link.name():adb.alias(old),InputType.TYPE_CLASS_TEXT);
+        EditText ip=connectionField("IP",pair[0],InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        EditText number=connectionField("Puerto",pair[1],InputType.TYPE_CLASS_NUMBER);
+        for(EditText v:new EditText[]{alias,ip,number})body.addView(v,-1,-2);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(old.isEmpty()?"Añadir equipo":"Editar equipo")
+            .setView(body).setNegativeButton("Cancelar",null).setPositiveButton("Guardar",null).show();
+        dialog.getButton(-1).setOnClickListener(v->{
+            String address=ip.getText().toString().trim(),name=alias.getText().toString().trim();
+            if(!BridgeLink.local(address)){ip.setError("Introduce una IPv4 local");return;}
+            int p;
+            try{p=Integer.parseInt(number.getText().toString());}catch(Exception e){p=0;}
+            if(p<1||p>65535){number.setError("Puerto entre 1 y 65535");return;}
+            String key=address+":"+p;
+            if(!pc&&!key.equals(old)&&adb.addresses().contains(key)){ip.setError("Dirección ya guardada");return;}
+            if(busy||!canLeave())return;
+            if(pc)link.edit(name.isEmpty()?"PC":name,address,p);
+            else{
+                boolean selected=old.equals(endpoint())||old.isEmpty();
+                adb.save(old,key,name);
+                if(selected){
+                    int previous=target;
+                    selectAdb(key);
+                    if(!old.isEmpty()){target=previous;refreshState();}
+                }
+            }
+            dialog.dismiss();
+        });
+    }
+    private void scan(String requested){
+        LinearLayout results=stack();
+        ScrollView scroll=new ScrollView(this);scroll.addView(results);
+        results.setPadding(dp(16),dp(10),dp(16),dp(10));
+        caption(results,"Buscando en la red local…",13,Style.SECONDARY);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Escanear red").setView(scroll)
+            .setNegativeButton("Cerrar",null).show();
+        scanDialog=dialog;
+        LinearLayout pcs=stack();results.addView(pcs);
+        Set<String> foundPcs=new HashSet<>();
+        PcDiscovery pcScan=link.scan(label->{if(foundPcs.add(label))caption(pcs,label,14,Style.MINT);});
+        Map<String,String> names=new HashMap<>(),services=new LinkedHashMap<>();
+        LanScanner scanner=new LanScanner(this,(ip,p,service,description)->{
+            String key=ip+":"+(p==0?5555:p);
+            if(p==0)names.put(ip,description);
+            else if(!service.isEmpty()||!services.containsKey(key))services.put(key,service);
+            while(results.getChildCount()>2)results.removeViewAt(2);
+            Set<String> entries=new LinkedHashSet<>(services.keySet());
+            for(String cast:names.keySet()){
+                boolean found=false;
+                for(String k:services.keySet())if(k.startsWith(cast+":"))found=true;
+                if(!found)entries.add(cast+":5555");
+            }
+            for(String k:entries){
+                String hostIp=k.split(":")[0],instance=services.getOrDefault(k,"");
+                String match=adb.match(instance);
+                if(match==null&&adb.addresses().contains(k))match=k;
+                if(match==null){
+                    for(String saved:adb.addresses())if(saved.startsWith(hostIp+":")){
+                        if(match!=null){match=null;break;}
+                        match=saved;
+                    }
+                }
+                String old=match!=null?match:requested;
+                String title=names.getOrDefault(hostIp,instance);
+                TextView item=caption(results,(title.isEmpty()?"":title+"\n")+k+
+                    (services.containsKey(k)?"":" · Cast, ADB sin verificar")+
+                    (old.isEmpty()?"\nAñadir":"\nYa guardado · actualizar IP · "+adb.label(old)),14,Style.TEXT);
+                item.setPadding(0,dp(14),0,dp(14));
+                item.setOnClickListener(v->{dialog.dismiss();editDevice(false,old,k);});
+            }
+        });
+        dialog.setOnDismissListener(d->{pcScan.close();scanner.close();scanDialog=null;});
     }
     private void connectMenu(){
         new AlertDialog.Builder(this).setTitle("Conectar").setItems(new String[]{
-            "Android · IP y puerto ADB","PC · vincular o reconectar","Este equipo · depuración inalámbrica"},
-            (d,i)->{if(i==2)bridge.developer();else choose(i,i==0?"Conexión":"Vínculo");}).show();
+            "Android · IP y puerto ADB","PC · vincular o reconectar","Este equipo · depuración inalámbrica","Escanear red"},
+            (d,i)->{if(i==3)scan("");else if(i==2)bridge.developer();else choose(i,i==0?"Conexión":"Vínculo");}).show();
     }
     private void pcAction(Runnable action){
         if(!link.connected()){choose(1,"Vínculo");notifyUi("Vincula el PC o espera la reconexión.",false);return;}
@@ -565,12 +689,15 @@ public final class Main extends Activity {
         adbStrip.setVisibility(selectedPc||target==0&&active?View.VISIBLE:View.GONE);
         adbLabel.setText(selectedPc?(pc?"LAN mTLS · "+link.name():"PC · Sin conexión"):"ADB · "+endpoint());
         statusDot(adbLabel,selectedPc?pc:active);
-        updateToggle(disconnect,selectedPc?pc:active);
+        updateToggle(disconnect,selectedPc?pc:target==0&&active);
+        if(target==2){disconnect.setTag(null);disconnect.setText("Depuración");}
         updateToggle(pcToggle,pc);
         equipment.setText(activeName()+"  ▾");
         network.setText(selectedPc?(pc?"LAN mTLS":"Sin PC"):target==0?(active?"ADB conectado":"Sin conexión"):"Local");
         statusDot(network,selectedPc?pc:target==0?active:true);
-        pcInfo.setText(pc?link.name()+" · LAN mTLS":link.paired()?"Vinculado · Sin conexión":"Sin vincular");
+        pcTitle.setText(link.name());
+        pcInfo.setText((pc?"LAN mTLS":link.paired()?"Vinculado · Sin conexión":"Sin vincular")+
+            (link.paired()?"\n"+link.address()+warning(link.address(),true):""));
         statusDot(pcInfo,pc);
         receiver.setChecked(PhoneReceiver.running);
         if(selectedSection.equals("Conexión"))
@@ -580,7 +707,7 @@ public final class Main extends Activity {
         public void run(){receiver.setChecked(PhoneReceiver.running);ui.postDelayed(this,1500);}
     };
     @Override protected void onStart(){super.onStart();adb.resume();link.resume();refreshState();pulse.run();}
-    @Override protected void onStop(){adb.pause();ui.removeCallbacks(pulse);link.pause();super.onStop();}
+    @Override protected void onStop(){if(scanDialog!=null)scanDialog.dismiss();adb.pause();ui.removeCallbacks(pulse);link.pause();super.onStop();}
     private void choose(int device,String destination){
         if(!canLeave())return;
         target=device;navigate(destination);
@@ -641,6 +768,7 @@ public final class Main extends Activity {
         tile(row(group),"Capturas y clips","camera",false,()->navigate("Capturas"));
         tile(row(group),"Terminal · ADB shell","terminal",false,()->navigate("Terminal"));
         tile(row(group),"Estadísticas","chip",false,()->navigate("Dispositivo"));
+        tile(row(group),"Apps en ejecución","apps",false,()->navigate("Apps en ejecución"));
         tile(row(group),"Almacenamiento","disk",false,()->navigate("Almacenamiento"));
     }
     private void updateNavigation(){
@@ -799,6 +927,7 @@ public final class Main extends Activity {
         if (label.equals("Conexión")) { controls.get(0).requestFocus(); return; }
         if (label.equals("Aplicaciones")) { openApps(target==0); return; }
         if (label.equals("Capturas")) { openCaptures(); return; }
+        if(label.equals("Apps en ejecución")){openDashboard(true);return;}
         if (label.equals("Dispositivo") || label.equals("Almacenamiento")) { openDashboard(); return; }
         if (label.equals("Archivos") || label.equals("Terminal") || label.equals("Control remoto")) {
             TextView wait = new TextView(this);
@@ -1720,56 +1849,171 @@ public final class Main extends Activity {
         }
     }
 
-    private List<String> activeApps(AdbClient client) throws Exception {
-        String user = currentUser(client);
-        Set<String> installed = packages(checked(client, "pm list packages -3 --user " + user, 12000));
-        Set<String> running = new TreeSet<>();
-        String processes = checked(client, "ps -A -o USER,RSS,NAME", 8000);
-        for (String line : processes.split("\\r?\\n")) {
-            String[] parts = line.trim().split("\\s+", 3);
-            if (parts.length != 3 || !parts[0].startsWith("u" + user + "_") || !parts[1].matches("[0-9]+")) continue;
-            String name = parts[2].split(":", 2)[0];
-            if (installed.contains(name)) running.add(name + "\nProceso: " + parts[2] + " · " + Long.parseLong(parts[1]) / 1024 + " MiB RSS");
-        }
-        return new ArrayList<>(running);
+    private RunningApps activeApps(AdbClient client) throws Exception {
+        String user=currentUser(client);
+        Set<String> third=packages(checked(client,"pm list packages -3 --user "+user,12000));
+        Set<String> system=packages(checked(client,"pm list packages -s --user "+user,12000));
+        String ps=checked(client,"ps -A -o UID,PID,RSS,STAT,NAME",10000);
+        String mem="";
+        try{mem=client.shell("dumpsys meminfo --oom",20000);}catch(Exception ignored){}
+        return new RunningApps(user,third,system,ps,mem);
+    }
+    private final Map<String,String> appTitles=new HashMap<>();
+    private String appTitle(String pkg){
+        return appTitles.computeIfAbsent(pkg,key->{
+            try{
+                PackageManager pm=getPackageManager();
+                return pm.getApplicationLabel(pm.getApplicationInfo(key,0)).toString();
+            }catch(Exception ignored){}
+            switch(key){
+                case "android":return "Sistema Android";
+                case "com.android.systemui":return "Interfaz del sistema";
+                case "com.google.android.gms":return "Servicios de Google Play";
+                case "com.android.settings":return "Ajustes";
+                case "com.android.phone":return "Teléfono";
+            }
+            String part=key.substring(key.lastIndexOf('.')+1).replace('_',' ');
+            return Character.toUpperCase(part.charAt(0))+part.substring(1);
+        });
     }
 
-    private void showActiveApps(List<String> apps) {
-        if (apps.isEmpty()) { show("No se detectaron procesos de apps de usuario."); return; }
-        LinearLayout page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        page.setBackgroundColor(Style.BASE);
-        LinearLayout bar = new LinearLayout(this);
-        bar.setBackgroundColor(Style.SURFACE);
-        bar.setPadding(dp(10), dp(8), dp(10), dp(8));
-        bar.addView(compactAction("Volver a estadísticas", "left", false, 8, 38, 12, 16, 12,
-                () -> showSection("Dispositivo")), new LinearLayout.LayoutParams(-1, dp(38)));
-        page.addView(bar);
-        page.addView(Style.hDivider(this));
-        ListView processes = new ListView(this);
-        processes.setDivider(new ColorDrawable(Style.SUBTLE_DIVIDER));
-        processes.setDividerHeight(Math.max(1, dp(1)));
-        processes.setSelector(Style.listFocus(this));
-        page.addView(processes, new LinearLayout.LayoutParams(-1, 0, 1));
-        processes.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, apps) {
-            @Override public View getView(int position, View old, ViewGroup parent) {
-                TextView row = (TextView) super.getView(position, old, parent);
-                row.setTextColor(Style.TEXT);
-                row.setTypeface(Style.MONO);
-                row.setTextSize(12);
-                row.setPadding(dp(12), dp(10), dp(12), dp(10));
-                return row;
+    private void processList(ListView list,RunningApps current,boolean system,Runnable refresh){
+        List<RunningApps.Entry> entries=system?current.system:current.apps;
+        if(entries.isEmpty()){
+            list.setOnItemClickListener(null);
+            list.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,
+                Collections.singletonList("Sin procesos en esta categoría")){
+                public boolean isEnabled(int position){return false;}
+                public boolean areAllItemsEnabled(){return false;}
+            });
+            return;
+        }
+        list.setAdapter(new ArrayAdapter<RunningApps.Entry>(this,android.R.layout.simple_list_item_1,entries){
+            public View getView(int position,View old,ViewGroup parent){
+                RunningApps.Entry entry=getItem(position);
+                LinearLayout box=stack();box.setPadding(dp(13),dp(8),dp(13),dp(8));
+                LinearLayout line=row(box);
+                TextView title=caption(line,appTitle(entry.pkg),14,Style.TEXT);
+                title.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+                if(entry.system||RunningApps.critical(entry.pkg)){
+                    TextView badge=caption(line,"Protegido",10,Style.MINT);
+                    badge.setBackground(Style.panel(Main.this,Style.ELEVATED,Style.DIVIDER,6));
+                    badge.setPadding(dp(6),dp(3),dp(6),dp(3));
+                }
+                caption(line,"  "+entry.memory(),11,Style.SECONDARY);
+                caption(box,entry.pkg,12,Style.SECONDARY);
+                caption(box,"PID (estado) · "+String.join(", ",entry.states),11,Style.MUTED);
+                return box;
             }
         });
-        processes.setOnItemClickListener((parent, row, index, id) -> {
-            String name = apps.get(index).split("\n", 2)[0];
-            confirm("Forzar cierre", "Se cerrará " + name + ". Puede estar en uso.", () ->
-                    run("Cerrando aplicación…", client -> {
-                        checked(client, "am force-stop --user " + currentUser(client) + " " + name, 10000);
-                        return "Cierre solicitado: " + name;
-                    }, this::show));
+        list.setOnItemClickListener((parent,row,pos,id)->{
+            int index=pos-list.getHeaderViewsCount();
+            if(index<0||index>=entries.size())return;
+            RunningApps.Entry entry=entries.get(index);
+            if(entry.system||RunningApps.critical(entry.pkg)){notifyUi("Protegido · No se permite cerrar apps del sistema.",false);return;}
+            confirm("Forzar cierre","Se cerrará "+entry.pkg+". Puede estar en uso.",()->
+                run("Cerrando aplicación…",client->{
+                    String user=currentUser(client);
+                    if(!user.equals(current.user)||!packages(checked(client,"pm list packages -3 --user "+user,12000)).contains(entry.pkg)
+                        ||packages(checked(client,"pm list packages -s --user "+user,12000)).contains(entry.pkg))
+                        throw new IOException("El perfil o el tipo de app ha cambiado.");
+                    return checked(client,"am force-stop --user "+user+" "+entry.pkg,10000);
+                },ignored->refresh.run()));
         });
-        mountTool(page, null);
+    }
+
+    private String size(long bytes){
+        return android.text.format.Formatter.formatFileSize(this,bytes);
+    }
+    private void previewClean(){
+        run("Auditando cachés y temporales…",client->{
+            String user=currentUser(client);
+            return CacheAudit.read(client,user,packages(checked(client,"pm list packages --user "+user,15000)));
+        },this::cleanSheet);
+    }
+    private CheckBox option(LinearLayout body,String title,boolean value){
+        CheckBox box=new CheckBox(this);
+        box.setText(title);box.setTextColor(Style.TEXT);box.setTextSize(13);
+        box.setChecked(value);box.setFocusable(true);box.setMinHeight(dp(46));
+        box.setBackground(Style.control(this,Style.SURFACE,8));
+        body.addView(box,-1,-2);return box;
+    }
+    private void cleanSheet(CacheAudit audit){
+        SharedPreferences prefs=getPreferences(MODE_PRIVATE);
+        String pref="protectedApps."+audit.user;
+        Set<String> protectedApps=new HashSet<>(prefs.getStringSet(pref,Collections.emptySet()));
+        LinearLayout panel=stack();panel.setBackgroundColor(Style.BASE);
+        panel.setPadding(dp(14),dp(12),dp(14),dp(6));
+        caption(panel,"No se borran sesiones, datos guardados, configuraciones ni descargas",14,Style.MINT);
+        ScrollView scroll=new ScrollView(this);
+        LinearLayout body=stack();scroll.addView(body);
+        panel.addView(scroll,new LinearLayout.LayoutParams(-1,Math.max(dp(92),(int)(getResources().getDisplayMetrics().heightPixels*.85)-dp(215)),1));
+        long inside=0,outside=0;
+        for(CacheAudit.App app:audit.apps){inside+=Math.max(0,app.internal);outside+=Math.max(0,app.external);}
+        caption(body,"Caché de apps · perfil "+audit.user,16,Style.TEXT);
+        caption(body,"Android informa de estimaciones que pueden incluir caché externa. Solo se limpian carpetas accesibles. Desmarca una app para protegerla en futuras limpiezas."+audit.issue,12,Style.SECONDARY);
+        if(inside==0)caption(body,"Sin acceso a la caché interna. Los tamaños informados son solo de consulta.",12,Style.MINT);
+        CheckBox internal=option(body,"Caché interna accesible · "+size(inside),inside>0);
+        internal.setEnabled(inside>0);
+        CheckBox external=option(body,"Caché externa · Android/data/<paquete>/cache · "+size(outside),outside>0);
+        external.setEnabled(outside>0);
+        caption(body,"Temporales ADB · /data/local/tmp",14,Style.TEXT);
+        caption(body,audit.idle?"Solo APK de NEXO de más de 24 h.":"Excluidos por instalación activa o estado no verificable.",12,Style.SECONDARY);
+        Map<String,CheckBox> temps=new LinkedHashMap<>();
+        for(String ext:new String[]{".apk",".tmp"}){
+            if(ext.equals(".tmp"))caption(body,"Otros temporales · .tmp antiguos de NEXO",14,Style.TEXT);
+            boolean found=false;
+            for(Map.Entry<String,Long> item:audit.temporary.entrySet())if(item.getKey().endsWith(ext)){
+                temps.put(item.getKey(),option(body,item.getKey()+" · "+size(item.getValue()),false));found=true;
+            }
+            if(!found)caption(body,"Sin archivos seleccionables",12,Style.MUTED);
+        }
+        caption(body,"Aplicaciones · de mayor a menor",15,Style.TEXT);
+        if(audit.apps.isEmpty())caption(body,"Sin tamaños disponibles",13,Style.SECONDARY);
+        Map<String,CheckBox> apps=new LinkedHashMap<>();
+        TextView estimate=caption(panel,"",13,Style.TEXT);
+        Runnable update=()->{
+            long sum=0;
+            for(CacheAudit.App app:audit.apps)if(!protectedApps.contains(app.pkg)){
+                if(internal.isChecked())sum+=Math.max(0,app.internal);
+                if(external.isChecked())sum+=Math.max(0,app.external);
+            }
+            for(String name:temps.keySet())if(temps.get(name).isChecked())sum+=audit.temporary.get(name);
+            estimate.setText(audit.verified()?"Tamaño seleccionado · hasta "+size(sum):"No se pudo verificar el equipo. Limpieza bloqueada.");
+        };
+        for(CacheAudit.App app:audit.apps){
+            CheckBox cb=option(body,appTitle(app.pkg)+" · "+size(app.rank())+"\n"+app.pkg+
+                "\nInterna: "+(app.internal<0?"sin acceso":size(app.internal))+
+                " · Externa: "+(app.external<0?"no disponible":size(app.external)),!protectedApps.contains(app.pkg));
+            apps.put(app.pkg,cb);
+            cb.setOnCheckedChangeListener((v,checked)->{
+                if(checked)protectedApps.remove(app.pkg);else protectedApps.add(app.pkg);
+                prefs.edit().putStringSet(pref,new HashSet<>(protectedApps)).apply();
+                update.run();
+            });
+        }
+        internal.setOnCheckedChangeListener((v,b)->update.run());
+        external.setOnCheckedChangeListener((v,b)->update.run());
+        for(CheckBox cb:temps.values())cb.setOnCheckedChangeListener((v,b)->update.run());
+        update.run();
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Optimizar y limpiar")
+            .setView(panel).setNegativeButton("Cancelar",null).setPositiveButton("Limpiar selección",null).show();
+        dialog.getWindow().setLayout(Math.min(dp(620),getResources().getDisplayMetrics().widthPixels),-2);
+        dialog.getButton(-1).setEnabled(audit.verified());
+        dialog.getButton(-1).setOnClickListener(v->{
+            Set<String> selected=new HashSet<>(),files=new HashSet<>();
+            boolean in=internal.isChecked(),out=external.isChecked();
+            for(CacheAudit.App app:audit.apps)if(apps.get(app.pkg).isChecked()&&
+                ((in&&app.internal>0)||(out&&app.external>0)))selected.add(app.pkg);
+            for(String name:temps.keySet())if(temps.get(name).isChecked())files.add(name);
+            if(selected.isEmpty()&&files.isEmpty()){estimate.setText("Selecciona al menos una caché accesible o temporal.");return;}
+            dialog.dismiss();
+            run("Limpiando selección…",client->audit.clean(client,selected,in,out,files),report->{
+                openDashboard(selectedSection.equals("Apps en ejecución"));
+                new AlertDialog.Builder(this).setTitle("Resultado de limpieza").setMessage(report).setPositiveButton("Aceptar",null).show();
+            });
+        });
+        dialog.getButton(-2).requestFocus();
     }
 
     private void openPicker() {
@@ -1845,15 +2089,16 @@ public final class Main extends Activity {
 
     private static final class DeviceView {
         final String stats, disk;
-        final List<String> processes;
-        DeviceView(String stats, String disk, List<String> processes) {
+        final RunningApps processes;
+        DeviceView(String stats, String disk, RunningApps processes) {
             this.stats = stats;
             this.disk = disk;
             this.processes = processes;
         }
     }
 
-    private void openDashboard() {
+    private void openDashboard() {openDashboard(false);}
+    private void openDashboard(boolean onlyProcesses) {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setBackgroundColor(Style.BASE);
@@ -1865,6 +2110,16 @@ public final class Main extends Activity {
         page.addView(commands, new LinearLayout.LayoutParams(-1, dp(52)));
         page.addView(Style.hDivider(this));
 
+        LinearLayout tabs=row(page);
+        tabs.setBackgroundColor(Style.STRIP_BG);
+        tabs.setPadding(dp(8),dp(4),dp(8),dp(4));
+        Button users=compact("Usuario",()->{}),systems=compact("Sistema",()->{});
+        for(Button section:new Button[]{users,systems}){
+            section.setId(View.generateViewId());
+            section.setBackground(Style.tab(this));
+            tabs.addView(section,new LinearLayout.LayoutParams(0,dp(42),1));
+        }
+        users.setSelected(true);
         ListView processes = new ListView(this);
         processes.setId(View.generateViewId());
         processes.setDivider(new ColorDrawable(Style.SUBTLE_DIVIDER));
@@ -1877,10 +2132,9 @@ public final class Main extends Activity {
         metrics.setOrientation(LinearLayout.VERTICAL);
         metrics.setPadding(dp(12), dp(12), dp(12), dp(4));
         metrics.setLayoutParams(new ListView.LayoutParams(-1, -2));
-        processes.addHeaderView(metrics, null, false);
+        if(!onlyProcesses)processes.addHeaderView(metrics, null, false);
 
-        int generation = navigationGeneration;
-        final Result<DeviceView>[] presentRef = new Result[1];
+        final java.util.concurrent.atomic.AtomicReference<Result<DeviceView>> presentRef = new java.util.concurrent.atomic.AtomicReference<>();
         Result<DeviceView> present = value -> {
             metrics.removeAllViews();
             String[] lines = value.stats.split("\n");
@@ -1942,90 +2196,33 @@ public final class Main extends Activity {
                 break;
             }
 
-            TextView procHeader = new TextView(this);
-            procHeader.setText("Procesos de apps de usuario · " + value.processes.size());
-            procHeader.setTextSize(12);
-            procHeader.setTypeface(Style.SEMIBOLD);
-            procHeader.setTextColor(Style.SECONDARY);
-            LinearLayout.LayoutParams phParams = new LinearLayout.LayoutParams(-1, -2);
-            phParams.topMargin = dp(8);
-            phParams.bottomMargin = dp(4);
-            metrics.addView(procHeader, phParams);
-
-            if (value.processes.isEmpty()) {
-                TextView empty = new TextView(this);
-                empty.setText("Sin procesos de apps de usuario");
-                empty.setTextSize(12);
-                empty.setTypeface(Style.UI);
-                empty.setTextColor(Style.MUTED);
-                empty.setGravity(Gravity.CENTER);
-                empty.setPadding(0, dp(20), 0, dp(20));
-                metrics.addView(empty);
-            }
-
-            processes.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, value.processes) {
-                @Override public View getView(int position, View old, ViewGroup parent) {
-                    String[] entry = getItem(position).split("\n", 2);
-                    String info = entry.length > 1 ? entry[1].replaceFirst("^Proceso: ", "") : "";
-                    int separator = info.lastIndexOf(" · ");
-                    LinearLayout row = new LinearLayout(Main.this);
-                    row.setGravity(Gravity.CENTER_VERTICAL);
-                    row.setPadding(dp(12), dp(8), dp(12), dp(8));
-                    row.setMinimumHeight(dp(50));
-
-                    LinearLayout name = new LinearLayout(Main.this);
-                    name.setOrientation(LinearLayout.VERTICAL);
-                    row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-                    compactLine(name, entry[0], 12, true);
-                    if (separator > 0 && !info.substring(0, separator).equals(entry[0])) {
-                        compactLine(name, info.substring(0, separator), 10, true).setTextColor(Style.MUTED);
-                    }
-                    if (separator >= 0) {
-                        TextView rss = compactLine(row, info.substring(separator + 3), 10, true);
-                        rss.setBackground(Style.panel(Main.this, Style.ELEVATED, Style.DIVIDER, 6));
-                        rss.setPadding(dp(7), dp(3), dp(7), dp(3));
-                        rss.setTextColor(Style.TEXT);
-                        LinearLayout.LayoutParams rp = (LinearLayout.LayoutParams) rss.getLayoutParams();
-                        rp.setMarginStart(dp(8));
-                    }
-                    return row;
-                }
-            });
-            processes.setOnItemClickListener((parent, row, position, id) -> {
-                int index = position - processes.getHeaderViewsCount();
-                if (index < 0 || index >= value.processes.size()) return;
-                String name = value.processes.get(index).split("\n", 2)[0];
-                confirm("Forzar cierre", "Se cerrará " + name + ". Puede estar en uso.",
-                        () -> run("Cerrando aplicación…", client -> {
-                            checked(client, "am force-stop --user " + currentUser(client) + " " + name, 10000);
-                            return readDevice(client);
-                        }, presentDevice -> {
-                            if (generation == navigationGeneration && presentRef[0] != null) {
-                                presentRef[0].use(presentDevice);
-                            }
-                        }));
-            });
+            RunningApps data=value.processes;
+            users.setText("Usuario ("+data.apps.size()+")");
+            systems.setText("Sistema ("+data.system.size()+")");
+            Runnable refreshList=()->run("Actualizando…",this::readDevice,presentRef.get());
+            java.util.function.Consumer<Boolean> select=system->{
+                users.setSelected(!system);systems.setSelected(system);
+                processes.setNextFocusUpId(system?systems.getId():users.getId());
+                processList(processes,data,system,refreshList);
+            };
+            users.setOnClickListener(v->select.accept(false));
+            systems.setOnClickListener(v->select.accept(true));
+            select.accept(systems.isSelected());
         };
-        presentRef[0] = present;
+        presentRef.set(present);
 
         Runnable refresh = () -> run("Leyendo dispositivo…", this::readDevice, present);
         LinearLayout update = compactAction("Actualizar", "refresh", false, 8, 38, 6, 14, 11, refresh);
-        LinearLayout optimize = compactAction("Optimizar", "chip", false, 8, 38, 6, 14, 11,
+        LinearLayout optimize = compactAction("Liberar RAM", "chip", false, 8, 38, 6, 14, 11,
                 () -> confirm("Optimizar segundo plano",
                         "Android cerrará los procesos en segundo plano que considere prescindibles.",
                         () -> run("Optimizando…", client -> {
                             checked(client, "am kill-all", 15000);
                             return readDevice(client);
                         }, present)));
-        LinearLayout clean = compactAction("Limpiar 2 GB", "clean", false, 8, 38, 6, 14, 11,
-                () -> confirm("Liberar espacio",
-                        "Android intentará dejar 2 GB libres purgando cachés.",
-                        () -> run("Limpiando cachés…", client -> {
-                            checked(client, "pm trim-caches 2G", 90000);
-                            return readDevice(client);
-                        }, present)));
+        LinearLayout clean = compactAction("Limpiar", "clean", false, 8, 38, 6, 14, 11,this::previewClean);
         for (View action : new View[]{update, optimize, clean}) {
-            action.setNextFocusDownId(processes.getId());
+            action.setNextFocusDownId(action==clean?systems.getId():users.getId());
             LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(0, dp(38), 1);
             gap.setMargins(dp(3), 0, dp(3), 0);
             commands.addView(action, gap);

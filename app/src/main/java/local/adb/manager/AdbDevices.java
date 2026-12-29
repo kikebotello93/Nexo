@@ -20,18 +20,66 @@ final class AdbDevices {
     AdbDevices(SharedPreferences prefs,Handler ui,Runnable changed){
         this.prefs=prefs;this.ui=ui;this.changed=changed;
         saved=new TreeSet<>(prefs.getStringSet("tvList",Collections.emptySet()));
-        if(prefs.contains("host"))saved.add(prefs.getString("host","")+":"+prefs.getString("port","5555"));
+        if(!prefs.contains("tvList")&&prefs.contains("host"))saved.add(prefs.getString("host","")+":"+prefs.getString("port","5555"));
         saved.removeIf(key->!key.matches("[0-9.]+:[0-9]{1,5}"));
     }
     List<String> addresses(){return new ArrayList<>(saved);}
-    String label(String key){return AdbIdentity.label(prefs.getString("model."+key,""),key);}
-    String icon(String key){return prefs.getString("icon."+key,"plug");}
+    private String id(String key){return prefs.getString("device."+key,key);}
+    private String field(String key,String name){return prefs.getString(name+"."+id(key),"");}
+    String alias(String key){return field(key,"alias");}
+    String label(String key){return alias(key).isEmpty()?AdbIdentity.label(field(key,"model"),key):alias(key);}
+    String icon(String key){return prefs.getString("icon."+id(key),"plug");}
+    String details(String key){
+        Set<String> info=new LinkedHashSet<>();
+        info.add((field(key,"brand")+" "+field(key,"model")).trim());
+        info.add(field(key,"name"));
+        String version=field(key,"version");
+        if(!version.isEmpty())info.add("Android "+version);
+        info.remove("");info.remove(label(key));
+        return String.join(" · ",info);
+    }
+    String match(String service){
+        for(String key:saved){
+            String serial=field(key,"serial");
+            if(!serial.isEmpty()&&(serial.equals(service)||service.startsWith("adb-"+serial+"-")))return key;
+        }
+        return null;
+    }
+    private static final String[] FIELDS={"model","icon","serial","brand","name","version","alias"};
+    void remove(String key){
+        mismatched.remove(key);
+        saved.remove(key);
+        SharedPreferences.Editor e=prefs.edit().remove("device."+key);
+        for(String name:FIELDS)e.remove(name+"."+id(key));
+        if(key.equals(prefs.getString("host","")+":"+prefs.getString("port","5555")))e.remove("host").remove("port");
+        e.putStringSet("tvList",new TreeSet<>(saved)).apply();
+        disconnect(key);
+    }
+    void save(String old,String key,String alias){
+        String uid=id(old);
+        SharedPreferences.Editor e=prefs.edit().remove("device."+old);
+        if(uid.equals(old)){
+            uid=UUID.randomUUID().toString();
+            for(String name:FIELDS){
+                String value=field(old,name);
+                if(!value.isEmpty())e.putString(name+"."+uid,value);
+                e.remove(name+"."+old);
+            }
+        }
+        if(!old.equals(key))mismatched.remove(old);
+        saved.remove(old);saved.add(key);
+        e.putString("device."+key,uid).putString("alias."+uid,alias)
+            .putStringSet("tvList",new TreeSet<>(saved)).apply();
+        if(!old.equals(key))disconnect(old);else changed.run();
+    }
+    private final Set<String> mismatched=new HashSet<>();
+    boolean conflict(String key){return mismatched.contains(key);}
     boolean connected(String key){return online.contains(key);}
     void track(String key,AdbClient client){
         client.onConnected(()->ui.post(()->{
             if(threads.isShutdown()||sessions.containsKey(key))return;
             sessions.put(key,client);
-            if(saved.add(key))prefs.edit().putStringSet("tvList",new TreeSet<>(saved)).apply();
+            if(id(key).equals(key))save(key,key,alias(key));
             if(foreground){online.add(key);start(key);}
             changed.run();
         }));
@@ -42,11 +90,29 @@ final class AdbDevices {
         watches.put(key,watch);
         threads.execute(()->{
             try{
-                watch.listen((model,features)->ui.post(()->{
+                watch.listen(fields->ui.post(()->{
                     if(watches.get(key)!=watch)return;
                     online.add(key);
-                    prefs.edit().putString("model."+key,model)
-                        .putString("icon."+key,AdbIdentity.icon(model,features)).apply();
+                    String serial=fields[2];
+                    String old=match(serial);
+                    if(!serial.isEmpty()&&!field(key,"serial").isEmpty()&&!serial.equals(field(key,"serial"))){
+                        mismatched.add(key);
+                        disconnect(key);
+                        return;
+                    }
+                    if(!serial.isEmpty())mismatched.remove(key);
+                    if(old!=null&&!old.equals(key)){
+                        String alias=alias(old).isEmpty()?alias(key):alias(old);
+                        String temporary=id(key);
+                        save(old,key,alias);
+                        SharedPreferences.Editor cleanup=prefs.edit();
+                        for(String name:FIELDS)cleanup.remove(name+"."+temporary);
+                        cleanup.apply();
+                    }
+                    fields[1]=AdbIdentity.icon(fields[0],fields[1]);
+                    SharedPreferences.Editor e=prefs.edit();
+                    for(int i=0;i<6;i++)if(!fields[i].isEmpty())e.putString(FIELDS[i]+"."+id(key),fields[i]);
+                    e.apply();
                     changed.run();
                 }));
             }catch(Exception lost){/* EOF and a silent Wi-Fi timeout both end this watch. */}

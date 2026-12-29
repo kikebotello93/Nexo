@@ -45,6 +45,8 @@ internal sealed class Tray : ApplicationContext
     FileServer? files;
     MulticastService? multicast;
     ServiceDiscovery? discovery;
+    LanDiscovery? udp;
+    string udpState="sin LAN privada";
     IManagement? window;
     readonly Control dispatcher=new();
     readonly System.Windows.Forms.Timer timer=new() { Interval=30000 };
@@ -58,6 +60,10 @@ internal sealed class Tray : ApplicationContext
         dispatcher.CreateControl();
         var menu=new ContextMenuStrip();
         menu.Items.Add("Gestionar",null,(_,_)=>Manage());
+        menu.Items.Add("Diagnóstico LAN",null,(_,_)=>{
+            RefreshNetwork();
+            MessageBox.Show($"IPv4 LAN: {(addresses.Count==0?"ninguna":string.Join(", ",addresses))}\nTCP: {Port}\nUDP: {LanDiscovery.Port} · {udpState}\npcId: {trust.Id}","NEXO Bridge");
+        });
         menu.Items.Add("Salir",null,(_,_)=>ExitThread());
         icon.ContextMenuStrip=menu;
         icon.DoubleClick+=(_,_)=>Manage();
@@ -107,12 +113,29 @@ internal sealed class Tray : ApplicationContext
     void RefreshNetwork()
     {
         var ids=loopbackOnly ? new HashSet<Guid>() : PrivateAdapters();
-        bool Allowed(NetworkInterface nic) => Guid.TryParse(nic.Id,out var id) && ids.Contains(id);
-        var ips=NetworkInterface.GetAllNetworkInterfaces().Where(Allowed)
-            .SelectMany(n=>n.GetIPProperties().UnicastAddresses).Select(x=>x.Address)
-            .Where(ip=>ip.AddressFamily==AddressFamily.InterNetwork && IsLocal(ip)).Distinct().ToList();
-        var key=string.Join(",",ips);
-        if(server!=null && network==key) return;
+        bool Allowed(NetworkInterface nic) => nic.OperationalStatus==OperationalStatus.Up &&
+            nic.NetworkInterfaceType!=NetworkInterfaceType.Loopback && Guid.TryParse(nic.Id,out var id) && ids.Contains(id);
+        var routes=new List<LanDiscovery.Route>();
+        foreach(var nic in NetworkInterface.GetAllNetworkInterfaces().Where(Allowed)){
+            try {
+                var props=nic.GetIPProperties();
+                foreach(var a in props.UnicastAddresses)
+                    if(a.Address.AddressFamily==AddressFamily.InterNetwork && IsLocal(a.Address))
+                        routes.Add(new(a.Address,a.IPv4Mask,props.GetIPv4Properties().Index));
+            } catch(NetworkInformationException){ }
+        }
+        var ips=routes.Select(r=>r.Address).Distinct().ToList();
+        var key=string.Join(",",routes.Select(r=>r.ToString()).Order());
+        void StartUdp(){
+            if(udp!=null||addresses.Count==0)return;
+            var active=routes.Where(r=>addresses.Contains(r.Address) &&
+                !r.Mask.Equals(IPAddress.Any) && !r.Mask.Equals(IPAddress.Broadcast) &&
+                !r.Mask.Equals(IPAddress.Parse("255.255.255.254"))).ToArray();
+            if(active.Length==0){udpState="sin subred con broadcast";return;}
+            try {udp=new LanDiscovery(trust.Id,Port,active);udpState="activo";}
+            catch(Exception ex){udpState="no disponible · "+ex.Message;}
+        }
+        if(server!=null && network==key){StartUdp();return;}
         window?.Close();
         StopNetwork();
         network=key;
@@ -128,12 +151,14 @@ internal sealed class Tray : ApplicationContext
             if(filePort!=0)try {files.Listen(ip,filePort);} catch(SocketException){icon.Text="ADBkike · HTTPS no disponible";}
         }
         if(addresses.Count==0) return;
+        StartUdp();
         try {
             multicast=new MulticastService(nics=>nics.Where(Allowed));
             discovery=new ServiceDiscovery(multicast);
             discovery.Advertise(new ServiceProfile("ADB-"+trust.Id[..12],"_adbkike._tcp",Port,addresses));
             multicast.Start();
-        } catch { icon.Text="NEXO Bridge · usar IP manual"; }
+            discovery.Advertise(new ServiceProfile("NEXO-"+trust.Id[..12],"_nexo-pc._tcp",Port,addresses));
+        } catch { icon.Text="NEXO Bridge · mDNS limitado"; }
     }
     internal static bool PrivateRoute(IPAddress source,IPAddress peer){
         if(!IsLocal(source)||!IsLocal(peer))return false;
@@ -142,17 +167,18 @@ internal sealed class Tray : ApplicationContext
             && n.GetIPProperties().UnicastAddresses.Any(a=>a.Address.Equals(source)&&
                 a.PrefixLength>0 && SameSubnet(source,peer,a.IPv4Mask)));
     }
-    static bool SameSubnet(IPAddress a,IPAddress b,IPAddress mask){
+    internal static bool SameSubnet(IPAddress a,IPAddress b,IPAddress mask){
         var x=a.GetAddressBytes();var y=b.GetAddressBytes();var m=mask.GetAddressBytes();
         return Enumerable.Range(0,4).All(i=>(x[i]&m[i])==(y[i]&m[i]));
     }
-    static bool IsLocal(IPAddress ip)
+    internal static bool IsLocal(IPAddress ip)
     {
         var b=ip.GetAddressBytes();
         return b[0]==10 || b[0]==192 && b[1]==168 || b[0]==172 && b[1]>=16 && b[1]<=31;
     }
     void StopNetwork()
     {
+        udp?.Dispose();udp=null;udpState="sin LAN privada";
         server?.Dispose();
         files?.Dispose();
         discovery?.Dispose(); discovery=null;

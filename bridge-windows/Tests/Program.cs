@@ -7,6 +7,26 @@ using System.Text.Json;
 
 class Tests
 {
+    static void TestDiscovery(){
+        var route=new LanDiscovery.Route(IPAddress.Parse("192.168.5.8"),IPAddress.Parse("255.255.252.0"),4);
+        if(route.Broadcast.ToString()!="192.168.7.255"||
+           !route.Accepts(IPAddress.Parse("192.168.4.9"),4)||
+           route.Accepts(IPAddress.Parse("192.168.8.9"),4)||
+           route.Accepts(IPAddress.Parse("192.168.5.9"),5)||
+           route.Accepts(IPAddress.Loopback,4)||route.Accepts(IPAddress.Parse("169.254.1.1"),4))
+            throw new Exception("LAN scope");
+        if(!LanDiscovery.Request("NEXO_DISCOVER_V1"u8)||LanDiscovery.Request("NEXO_DISCOVER_V1 extra"u8))
+            throw new Exception("UDP request");
+        string id=new string('A',64);
+        using var doc=JsonDocument.Parse(LanDiscovery.Metadata(id,41888,[route]));
+        var obj=doc.RootElement;
+        if(obj.EnumerateObject().Count()!=7||obj.GetProperty("type").GetString()!="nexo-pc"||
+           obj.GetProperty("protocolVersion").GetInt32()!=1||obj.GetProperty("pcId").GetString()!=id||
+           obj.GetProperty("hostname").GetString()!=Environment.MachineName||
+           obj.GetProperty("os").GetString()!="Windows"||obj.GetProperty("tcpPort").GetInt32()!=41888||
+           obj.GetProperty("ips")[0].GetString()!="192.168.5.8")throw new Exception("Discovery metadata");
+        Console.WriteLine("PASS LAN subnet, adapter, request and public metadata");
+    }
     static X509Certificate2 Identity()
     {
         using var ec=ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -46,6 +66,7 @@ class Tests
     [STAThread]
     static void Main(string[] args)
     {
+        if(args.Contains("--discovery-test")){TestDiscovery();return;}
         if(args.Contains("--utf8-test")){
             Console.OpenStandardOutput().Write("Mañana, café y ñ"u8);
             Console.OpenStandardError().Write("Conexión"u8);

@@ -30,19 +30,23 @@ final class AdbClient {
     final class Watch implements Closeable {
         private volatile Socket active;
         private volatile boolean stopped;
-        void listen(java.util.function.BiConsumer<String,String> identity) throws Exception {
+        void listen(java.util.function.Consumer<String[]> identity) throws Exception {
             if (stopped) return;
-            try (Channel channel = new Channel("shell:getprop ro.product.model; getprop ro.build.characteristics; while echo NEXO; do sleep 2; done", 5000, this)) {
+            try (Channel channel = new Channel("shell:getprop ro.product.model; getprop ro.build.characteristics; getprop ro.serialno; getprop ro.product.manufacturer; settings get global device_name; getprop ro.build.version.release; while echo NEXO; do sleep 2; done", 5000, this)) {
                 byte[] buffer = new byte[128];
                 ByteArrayOutputStream header = new ByteArrayOutputStream();
                 int count, lines = 0;
                 while (!stopped && (count = channel.read(buffer, 0, buffer.length)) != -1) {
-                    for (int i=0; i<count && lines<2; i++) {
+                    for (int i=0; i<count && lines<6; i++) {
                         header.write(buffer[i]);
                         if (header.size()>2048) throw new IOException("Identidad ADB inválida");
-                        if (buffer[i]=='\n' && ++lines==2) {
+                        if (buffer[i]=='\n' && ++lines==6) {
                             String[] fields=header.toString("UTF-8").split("\n",-1);
-                            identity.accept(fields[0].trim(),fields[1].trim());
+                            for(int j=0;j<6;j++){
+                                fields[j]=fields[j].trim();
+                                if(fields[j].matches("(?i)null|unknown|0+|error:.*|security exception.*"))fields[j]="";
+                            }
+                            identity.accept(fields);
                         }
                     }
                 }

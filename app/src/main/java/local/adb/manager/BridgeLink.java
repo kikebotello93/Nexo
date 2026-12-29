@@ -77,7 +77,20 @@ final class BridgeLink {
         PhoneReceiver.off(activity);
         show("Desconectado");
     }
-    String name(){return pcName;}
+    String name(){return prefs.getString("alias."+id,pcName);}
+    String address(){return paired()?ip+":"+port:"";}
+    void edit(String alias,String host,int number){
+        if(!paired()||!local(host))return;
+        boolean moved=!ip.equals(host)||port!=number;
+        ip=host;port=number;
+        prefs.edit().putString("alias."+id,alias).putString("ip",ip).putInt("port",port).apply();
+        if(moved)reconnect();else show(online?"Disponible":"Guardado");
+    }
+    void search(){
+        if(!paired()){reconnect();return;}
+        start(id,ip,port,"");
+        discover(generation);
+    }
     boolean supportsClipboard(){return clipboard;}
     boolean ready(){return online && input;}
     void attach(RustStyleInputView view){controller=view;}
@@ -126,23 +139,27 @@ final class BridgeLink {
         status.setPadding(20,12,20,12);
         parent.addView(status);
         button(parent,"Añadir móvil al PC · Pegar código",()->prompt(true));
+        button(parent,"Buscar PC",this::search);
         button(parent,"Reconectar · IP y puerto",()->prompt(false));
         button(parent,"Desconectar",this::disconnect);
-        button(parent,"Olvidar PC",()->new AlertDialog.Builder(activity)
+        button(parent,"Olvidar PC",this::forget);
+        if(id.isEmpty()) show("Sin vincular");
+        else start(id,ip,port,"");
+    }
+    void forget(){
+        new AlertDialog.Builder(activity)
             .setMessage("¿Olvidar esta identidad y borrar la clave del móvil? Para revocar el acceso en Windows, usa Revocar en la bandeja.")
             .setPositiveButton("Olvidar",(d,i)->{
                 stop();
                 PhoneReceiver.off(activity);
                 prefs.edit().clear().apply();
-                id=ip="";
+                id=ip="";pcName="PC";
                 worker.execute(()->{
                     try { BridgeSocket.keys().deleteEntry(BridgeSocket.KEY); }
                     catch(Exception e) { ui.post(()->show("Error al borrar la clave local")); }
                 });
                 show("Sin vincular");
-            }).setNegativeButton("Cancelar",null).show());
-        if(id.isEmpty()) show("Sin vincular");
-        else start(id,ip,port,"");
+            }).setNegativeButton("Cancelar",null).show();
     }
 
     private void button(LinearLayout box,String label,Runnable run) {
@@ -182,7 +199,7 @@ final class BridgeLink {
             }).show();
     }
 
-    private static boolean local(String address) {
+    static boolean local(String address) {
         if(!address.matches("[0-9]{1,3}([.][0-9]{1,3}){3}"))return false;
         try {
             InetAddress a=InetAddress.getByName(address);
@@ -198,6 +215,7 @@ final class BridgeLink {
         manual=false;
         show("Conectando…");
         int g=generation;
+        if(token.isEmpty()&&addresses.equals(ip)&&p==port)probeLan(g);
         task=worker.schedule(()->connect(g,pin,addresses,p,token),0,TimeUnit.SECONDS);
     }
 
@@ -242,7 +260,7 @@ final class BridgeLink {
                 return;
             } catch(Exception e) {
                 s.close();
-                if(s.changed) {
+                if(s.changed&&!token.isEmpty()) {
                     ui.post(()->{if(g==generation){stop();show("Rechazado · identidad distinta. Requiere nueva vinculación");}});
                     return;
                 }
@@ -252,14 +270,33 @@ final class BridgeLink {
             if(g!=generation)return;
             show("Sin respuesta");
             if(token.isEmpty()) {
-                discover(g);
+                if(addresses.equals(ip)&&p==port){probeGeneration=-1;if(probe!=null)probe.close();discover(g);}
                 task=worker.schedule(()->ui.post(()->{if(g==generation)start(id,ip,port,"");}),20,TimeUnit.SECONDS);
             }
         });
     }
 
+    private int probeGeneration=-1;
+    private PcDiscovery probe;
+    PcDiscovery scan(java.util.function.Consumer<String> display){
+        int g=generation;
+        return new PcDiscovery((pcId,name,hosts,p)->{
+            boolean known=paired()&&pcId.equalsIgnoreCase(id);
+            String source=hosts.split(",")[0];
+            display.accept("PC · "+name+" · "+source+":"+p+(known?" · Vinculado":" · Sin vincular"));
+            if(known&&g==generation&&!online&&(!source.equals(ip)||port!=p||hosts.contains(",")||manual))
+                start(id,hosts,p,"");
+        });
+    }
+    private void probeLan(int g){
+        if(g==probeGeneration||!paired())return;
+        probeGeneration=g;
+        probe=scan(ignored->{});
+    }
+
     private void discover(int g) {
-        if(nsd==null)return;
+        probeLan(g);
+        if(nsd==null||discovery!=null)return;
         discovery=new NsdManager.DiscoveryListener() {
             public void onDiscoveryStarted(String t){}
             public void onDiscoveryStopped(String t){}
@@ -277,7 +314,7 @@ final class BridgeLink {
                                 resolving=false;
                                 if(g!=generation || online || s.getHost()==null)return;
                                 String host=s.getHost().getHostAddress();
-                                if(local(host) && s.getPort()>0 && s.getPort()<=65535 && !host.equals(ip))
+                                if(local(host) && s.getPort()>0 && s.getPort()<=65535 && (!host.equals(ip)||port!=s.getPort()))
                                     start(id,host,s.getPort(),"");
                             });
                         }
@@ -301,6 +338,7 @@ final class BridgeLink {
     private void stop() {
         if(controller!=null)controller.lost();
         generation++;
+        if(probe!=null){probe.close();probe=null;}
         online=resolving=false;
         if(task!=null)task.cancel(false);
         task=null;
